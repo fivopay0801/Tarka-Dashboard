@@ -1,0 +1,435 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, FileText, FileUp, ShieldCheck, Trash2, UploadCloud, UserPlus } from "lucide-react";
+import DashboardLayout from "@/components/layout/DashboardLayout";
+import { Badge, Breadcrumbs, Button, Card, Input, Select, Stepper, useToast } from "@/components/ui";
+
+const STEPS = [
+  { id: "basic", title: "Member Details", description: "Personal & contact" },
+  { id: "kyc", title: "KYC Documents", description: "Aadhaar, PAN & photo" },
+  { id: "nominee", title: "Office & Nominee", description: "Membership setup" },
+];
+
+type KycDocType = "Aadhaar" | "PAN" | "Member Photo" | "Other";
+
+interface UploadedKycFile {
+  id: string;
+  name: string;
+  sizeLabel: string;
+  isImage: boolean;
+  previewUrl?: string;
+  docType: KycDocType;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function inferDocType(filename: string): KycDocType {
+  const lower = filename.toLowerCase();
+  if (lower.includes("aadhaar") || lower.includes("adhar")) return "Aadhaar";
+  if (lower.includes("pan")) return "PAN";
+  if (lower.includes("photo") || lower.includes("selfie") || lower.includes("avatar")) return "Member Photo";
+  return "Other";
+}
+
+export default function AddCustomerPage() {
+  const router = useRouter();
+  const { addToast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [step, setStep] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [uploadedFiles, setUploadedFiles] = useState<UploadedKycFile[]>([]);
+  const uploadedFilesRef = useRef<UploadedKycFile[]>([]);
+
+  const [form, setForm] = useState({
+    fullName: "",
+    phone: "",
+    email: "",
+    address: "",
+    aadhaarNo: "",
+    panNo: "",
+    approvedByManager: false,
+    branch: "Tarka Main Office",
+    nomineeName: "",
+    nomineeRelation: "Spouse",
+  });
+
+  useEffect(() => {
+    uploadedFilesRef.current = uploadedFiles;
+  }, [uploadedFiles]);
+
+  useEffect(() => {
+    return () => {
+      uploadedFilesRef.current.forEach((f) => {
+        if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+      });
+    };
+  }, []);
+
+  const missingAadhaarOrPan = !form.aadhaarNo.trim() || !form.panNo.trim();
+
+  const handleFilesSelected = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const accepted: UploadedKycFile[] = [];
+
+    Array.from(fileList).forEach((file) => {
+      const isImage = file.type.startsWith("image/");
+      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      if (!isImage && !isPdf) {
+        addToast({ type: "error", message: `${file.name}: Only JPG, PNG, WEBP, or PDF files allowed` });
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        addToast({ type: "error", message: `${file.name}: File exceeds 5 MB limit` });
+        return;
+      }
+      accepted.push({
+        id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: file.name,
+        sizeLabel: formatFileSize(file.size),
+        isImage,
+        previewUrl: isImage ? URL.createObjectURL(file) : undefined,
+        docType: inferDocType(file.name),
+      });
+    });
+
+    if (accepted.length > 0) {
+      setUploadedFiles((prev) => [...prev, ...accepted]);
+      addToast({ type: "success", message: `Added ${accepted.length} document(s)` });
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    handleFilesSelected(e.dataTransfer.files);
+  };
+
+  const removeFile = (id: string) => {
+    setUploadedFiles((prev) => {
+      const target = prev.find((f) => f.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((f) => f.id !== id);
+    });
+  };
+
+  const updateDocType = (id: string, docType: KycDocType) => {
+    setUploadedFiles((prev) => prev.map((f) => (f.id === id ? { ...f, docType } : f)));
+  };
+
+  const handleNextStep = () => {
+    if (step === 1 && missingAadhaarOrPan && !form.approvedByManager) {
+      addToast({
+        type: "error",
+        message: "Please enter Aadhaar & PAN numbers or check 'Approved by Manager'",
+      });
+      return;
+    }
+    setStep((s) => Math.min(STEPS.length - 1, s + 1));
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (missingAadhaarOrPan && !form.approvedByManager) {
+      addToast({
+        type: "error",
+        message: "Aadhaar & PAN missing — please check 'Approved by Manager' in KYC Documents",
+      });
+      setStep(1);
+      return;
+    }
+    addToast({
+      type: "success",
+      message: form.approvedByManager
+        ? `Member onboarding submitted with ${uploadedFiles.length} file(s) (Approved by Manager)`
+        : `Member onboarding submitted with ${uploadedFiles.length} file(s)`,
+    });
+    router.push("/customers");
+  };
+
+  return (
+    <DashboardLayout>
+      <div className="w-full space-y-5">
+        <div className="rounded-2xl bg-linear-to-r from-[#0A2463] via-[#1340A8] to-[#1D5BF2] p-6 text-white shadow-stripe flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <Breadcrumbs
+              items={[
+                { label: "Dashboard", href: "/dashboard" },
+                { label: "Customers & KYC", href: "/customers" },
+                { label: "Onboard Member" },
+              ]}
+            />
+            <h1 className="text-2xl font-extrabold text-white">Member Onboarding & KYC</h1>
+            <p className="text-sm text-blue-100">Create a new Tarka Urban Co-op Credit Society member profile.</p>
+          </div>
+          <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-white/15 items-center justify-center">
+            <UserPlus className="h-5 w-5 text-white" />
+          </div>
+        </div>
+
+        <Card className="rounded-2xl bg-linear-to-r from-blue-50/70 via-white to-violet-50/60">
+          <Stepper steps={STEPS} currentStep={step} onStepClick={setStep} />
+        </Card>
+
+        <form onSubmit={handleSubmit}>
+          <Card className="rounded-2xl space-y-5">
+            {step === 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Full Name *"
+                  placeholder="e.g. Suresh Kulkarni"
+                  value={form.fullName}
+                  onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                />
+                <Input
+                  label="Mobile Number *"
+                  placeholder="+91 98XXXXXXXX"
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                />
+                <Input
+                  label="Email Address"
+                  type="email"
+                  placeholder="member@example.com"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                />
+                <Input
+                  label="Residential Address *"
+                  placeholder="House / Street / City"
+                  value={form.address}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                />
+              </div>
+            )}
+
+            {step === 1 && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input
+                    label={form.approvedByManager ? "Aadhaar Number (Optional)" : "Aadhaar Number *"}
+                    placeholder="XXXX-XXXX-1234"
+                    value={form.aadhaarNo}
+                    onChange={(e) => setForm({ ...form, aadhaarNo: e.target.value })}
+                  />
+                  <Input
+                    label={form.approvedByManager ? "PAN Number (Optional)" : "PAN Number *"}
+                    placeholder="ABCDE1234F"
+                    value={form.panNo}
+                    onChange={(e) => setForm({ ...form, panNo: e.target.value })}
+                  />
+                </div>
+
+                {missingAadhaarOrPan && (
+                  <label
+                    className={`flex items-start gap-3 p-4 rounded-2xl border cursor-pointer transition-colors ${
+                      form.approvedByManager
+                        ? "bg-emerald-50/70 border-emerald-300"
+                        : "bg-amber-50/70 border-amber-200 hover:bg-amber-50"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.approvedByManager}
+                      onChange={(e) => setForm({ ...form, approvedByManager: e.target.checked })}
+                      className="mt-1 h-4 w-4 rounded text-primary-600 focus:ring-primary-500 cursor-pointer"
+                    />
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <ShieldCheck
+                          className={`h-4 w-4 ${
+                            form.approvedByManager ? "text-emerald-700" : "text-amber-700"
+                          }`}
+                        />
+                        <span className="text-sm font-bold text-neutral-900">Approved by Manager</span>
+                        {form.approvedByManager && <Badge variant="success">Exception Approved</Badge>}
+                      </div>
+                      <p className="text-xs text-neutral-600 mt-0.5">
+                        Check this if Aadhaar Number or PAN Number is unavailable and onboarding is approved by the Society Manager.
+                      </p>
+                    </div>
+                  </label>
+                )}
+
+                {/* Working Drag-and-Drop + Click File Upload Area */}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*,.pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleFilesSelected(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => fileInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={handleDrop}
+                  className={`rounded-2xl border-2 border-dashed p-6 text-center space-y-2.5 transition-colors cursor-pointer ${
+                    isDragging
+                      ? "border-primary-600 bg-blue-100/60"
+                      : "border-blue-200 bg-blue-50/40 hover:border-primary-400 hover:bg-blue-50/80"
+                  }`}
+                >
+                  <div className="w-11 h-11 rounded-2xl bg-white border border-blue-100 text-blue-700 flex items-center justify-center mx-auto shadow-2xs">
+                    {isDragging ? <UploadCloud className="h-6 w-6" /> : <FileUp className="h-6 w-6" />}
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-neutral-900">
+                      Click to upload or drag & drop Aadhaar, PAN & Member Photo
+                    </p>
+                    <p className="text-xs text-neutral-500">
+                      Supports JPG, PNG, WEBP, PDF (up to 5 MB per file)
+                    </p>
+                  </div>
+                  <div>
+                    <span className="inline-flex items-center px-3.5 py-1.5 rounded-xl bg-white border border-blue-200 text-xs font-bold text-primary-700 shadow-2xs">
+                      Browse Files
+                    </span>
+                  </div>
+                </div>
+
+                {uploadedFiles.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                        Uploaded Documents ({uploadedFiles.length})
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {uploadedFiles.map((doc) => (
+                        <div
+                          key={doc.id}
+                          className="p-3 rounded-xl border border-border-light bg-neutral-50/70 flex items-center gap-3"
+                        >
+                          {doc.isImage && doc.previewUrl ? (
+                            <img
+                              src={doc.previewUrl}
+                              alt={doc.name}
+                              className="w-12 h-12 rounded-lg object-cover border border-border-light shrink-0 bg-white"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-lg bg-blue-50 border border-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+                              <FileText className="h-5 w-5" />
+                            </div>
+                          )}
+
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <p className="text-xs font-bold text-neutral-900 truncate">{doc.name}</p>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] text-neutral-500">{doc.sizeLabel}</span>
+                              <select
+                                aria-label={`Document type for ${doc.name}`}
+                                value={doc.docType}
+                                onChange={(e) => updateDocType(doc.id, e.target.value as KycDocType)}
+                                className="rounded-lg border border-border-light bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-700 focus:outline-none"
+                              >
+                                <option value="Aadhaar">Aadhaar</option>
+                                <option value="PAN">PAN</option>
+                                <option value="Member Photo">Member Photo</option>
+                                <option value="Other">Other</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => removeFile(doc.id)}
+                            aria-label={`Remove ${doc.name}`}
+                            className="p-1.5 rounded-lg text-neutral-400 hover:text-error-600 hover:bg-error-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="space-y-4">
+                {missingAadhaarOrPan && form.approvedByManager && (
+                  <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+                    <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0" />
+                    <span>KYC Exemption: Aadhaar/PAN missing — Approved by Manager</span>
+                  </div>
+                )}
+                {uploadedFiles.length > 0 && (
+                  <div className="flex items-center gap-2 p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800">
+                    <FileText className="h-4 w-4 text-blue-700 shrink-0" />
+                    <span>{uploadedFiles.length} KYC document(s) attached for onboarding</span>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Input
+                    label="Society Office"
+                    value={form.branch}
+                    disabled
+                    helperText="Single-branch society setup"
+                  />
+                  <Input
+                    label="Nominee Name"
+                    placeholder="Nominee full name"
+                    value={form.nomineeName}
+                    onChange={(e) => setForm({ ...form, nomineeName: e.target.value })}
+                  />
+                  <Select
+                    label="Nominee Relationship"
+                    value={form.nomineeRelation}
+                    onChange={(e) => setForm({ ...form, nomineeRelation: e.target.value })}
+                    options={[
+                      { label: "Spouse", value: "Spouse" },
+                      { label: "Son / Daughter", value: "Child" },
+                      { label: "Parent", value: "Parent" },
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between pt-4 border-t border-border-light">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={step === 0}
+                onClick={() => setStep((s) => Math.max(0, s - 1))}
+              >
+                Previous
+              </Button>
+              {step < STEPS.length - 1 ? (
+                <Button type="button" onClick={handleNextStep}>
+                  Next Step
+                </Button>
+              ) : (
+                <Button type="submit" variant="success" icon={<CheckCircle2 className="h-4 w-4" />}>
+                  Submit Member Onboarding
+                </Button>
+              )}
+            </div>
+          </Card>
+        </form>
+      </div>
+    </DashboardLayout>
+  );
+}

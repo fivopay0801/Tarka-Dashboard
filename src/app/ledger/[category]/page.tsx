@@ -1,0 +1,608 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  ArrowDownLeft,
+  ArrowLeft,
+  ArrowUpRight,
+  BookOpen,
+  Calendar,
+  Download,
+  FileSpreadsheet,
+  Plus,
+  RotateCcw,
+  Search,
+} from "lucide-react";
+import DashboardLayout from "@/components/layout/DashboardLayout";
+import {
+  Badge,
+  Breadcrumbs,
+  Button,
+  Card,
+  Input,
+  Modal,
+  Select,
+  Table,
+  useToast,
+  type TableColumn,
+} from "@/components/ui";
+import { useLanguage } from "@/context/LanguageContext";
+import {
+  ACCOUNT_HEAD_OPTIONS,
+  CATEGORY_LABEL_MAP,
+  getPresetRange,
+  LEDGER_STORAGE_KEY,
+  LEDGER_TILES,
+  toIsoDate,
+  type LedgerTileId,
+} from "@/lib/ledgerMeta";
+import { MOCK_LEDGER } from "@/lib/mockData";
+import { exportToCsv, exportToExcel, exportToPdf, type ExportColumn } from "@/lib/reportExport";
+import { formatDateIN, formatINR } from "@/lib/utils";
+import type { LedgerCategory, LedgerEntryRecord } from "@/types";
+
+const EXPORT_COLS: ExportColumn[] = [
+  { header: "Voucher No", key: "voucherNo" },
+  { header: "Date", key: "date" },
+  { header: "Book", key: "ledgerCategoryLabel" },
+  { header: "Account", key: "accountHead" },
+  { header: "Reference", key: "subLedger" },
+  { header: "Details", key: "particulars" },
+  { header: "Type", key: "type" },
+  { header: "Amount", key: "amount" },
+];
+
+export default function LedgerCategoryDetailPage() {
+  const params = useParams<{ category: string }>();
+  const { addToast } = useToast();
+  const { t } = useLanguage();
+
+  const tileId: LedgerTileId =
+    LEDGER_TILES.some((tile) => tile.id === params.category) ? (params.category as LedgerTileId) : "all";
+  const tileMeta = LEDGER_TILES.find((tile) => tile.id === tileId) || LEDGER_TILES[0];
+  const defaultVoucherCategory: LedgerCategory = tileId === "all" ? "gold_loan" : tileId;
+
+  const [entries, setEntries] = useState<LedgerEntryRecord[]>(MOCK_LEDGER);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [entryTypeFilter, setEntryTypeFilter] = useState<"all" | "Credit" | "Debit">("all");
+  const [search, setSearch] = useState("");
+  const [voucherOpen, setVoucherOpen] = useState(false);
+
+  const [form, setForm] = useState({
+    ledgerCategory: defaultVoucherCategory,
+    accountHead: ACCOUNT_HEAD_OPTIONS[defaultVoucherCategory][0],
+    date: toIsoDate(new Date()),
+    subLedger: "",
+    particulars: "",
+    type: "Credit" as "Credit" | "Debit",
+    amount: "",
+    branch: "Tarka Main Office",
+  });
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(LEDGER_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setEntries(parsed);
+        }
+      }
+      const query = new URLSearchParams(window.location.search);
+      const qFrom = query.get("from") || "";
+      const qTo = query.get("to") || "";
+      if (qFrom) setFromDate(qFrom);
+      if (qTo) setToDate(qTo);
+    } catch {
+      // fallback to defaults
+    }
+  }, []);
+
+  const persistEntries = (next: LedgerEntryRecord[]) => {
+    setEntries(next);
+    localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(next));
+  };
+
+  const applyDatePreset = (preset: "all" | "today" | "7d" | "month") => {
+    const range = getPresetRange(preset);
+    setFromDate(range.from);
+    setToDate(range.to);
+  };
+
+  const handleCategoryChangeInForm = (cat: LedgerCategory) => {
+    setForm((prev) => ({
+      ...prev,
+      ledgerCategory: cat,
+      accountHead: ACCOUNT_HEAD_OPTIONS[cat][0],
+    }));
+  };
+
+  const handleAddVoucher = (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericAmount = Number(form.amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      addToast({ type: "error", message: "Please enter a valid amount greater than 0" });
+      return;
+    }
+
+    const created: LedgerEntryRecord = {
+      id: `led-${Date.now()}`,
+      voucherNo: `VCH-2026-${991 + entries.length}`,
+      date: form.date || toIsoDate(new Date()),
+      ledgerCategory: form.ledgerCategory,
+      accountHead: form.accountHead,
+      subLedger: form.subLedger.trim() || "-",
+      particulars: form.particulars.trim() || "Manual entry",
+      type: form.type,
+      amount: numericAmount,
+      branch: form.branch,
+    };
+
+    persistEntries([created, ...entries]);
+    setVoucherOpen(false);
+    setForm((prev) => ({
+      ...prev,
+      subLedger: "",
+      particulars: "",
+      amount: "",
+    }));
+    addToast({
+      type: "success",
+      message: `Entry ${created.voucherNo} saved in ${CATEGORY_LABEL_MAP[created.ledgerCategory]}`,
+    });
+  };
+
+  const categoryDateEntries = useMemo(() => {
+    return entries.filter((entry) => {
+      if (tileId !== "all" && entry.ledgerCategory !== tileId) return false;
+      if (fromDate && entry.date < fromDate) return false;
+      if (toDate && entry.date > toDate) return false;
+      return true;
+    });
+  }, [entries, tileId, fromDate, toDate]);
+
+  const categoryTotals = useMemo(() => {
+    const totalCredits = categoryDateEntries
+      .filter((e) => e.type === "Credit")
+      .reduce((sum, e) => sum + e.amount, 0);
+    const totalDebits = categoryDateEntries
+      .filter((e) => e.type === "Debit")
+      .reduce((sum, e) => sum + e.amount, 0);
+    return {
+      count: categoryDateEntries.length,
+      totalCredits,
+      totalDebits,
+      netBalance: totalCredits - totalDebits,
+    };
+  }, [categoryDateEntries]);
+
+  const visibleEntries = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return categoryDateEntries.filter((entry) => {
+      if (entryTypeFilter !== "all" && entry.type !== entryTypeFilter) return false;
+      if (!q) return true;
+      return (
+        entry.voucherNo.toLowerCase().includes(q) ||
+        entry.accountHead.toLowerCase().includes(q) ||
+        entry.subLedger.toLowerCase().includes(q) ||
+        entry.particulars.toLowerCase().includes(q)
+      );
+    });
+  }, [categoryDateEntries, entryTypeFilter, search]);
+
+  const dateRangeLabel =
+    fromDate && toDate
+      ? `${formatDateIN(fromDate)} – ${formatDateIN(toDate)}`
+      : fromDate
+      ? `From ${formatDateIN(fromDate)}`
+      : toDate
+      ? `Up to ${formatDateIN(toDate)}`
+      : "All Dates";
+
+  const rowsForExport = visibleEntries.map((e) => ({
+    ...e,
+    ledgerCategoryLabel: CATEGORY_LABEL_MAP[e.ledgerCategory],
+  }));
+
+  const columns: TableColumn<LedgerEntryRecord>[] = [
+    {
+      key: "voucherNo",
+      header: "Entry No",
+      sortable: true,
+      render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
+    },
+    { key: "date", header: "Date", sortable: true, render: (v) => formatDateIN(String(v)) },
+    ...(tileId === "all"
+      ? [
+          {
+            key: "ledgerCategory" as const,
+            header: "Book",
+            render: (v: unknown) => (
+              <Badge variant="neutral">{CATEGORY_LABEL_MAP[v as LedgerCategory] || String(v)}</Badge>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: "accountHead",
+      header: "Account",
+      sortable: true,
+      render: (v) => <span className="font-semibold text-neutral-900">{String(v)}</span>,
+    },
+    { key: "subLedger", header: "Ref No" },
+    { key: "particulars", header: "Details" },
+    {
+      key: "type",
+      header: "Direction",
+      render: (v) => (
+        <Badge dot variant={v === "Credit" ? "success" : "warning"}>
+          {v === "Credit" ? "Money In" : "Money Out"}
+        </Badge>
+      ),
+    },
+    {
+      key: "amount",
+      header: "Amount",
+      render: (v, row) => (
+        <span className={`font-extrabold ${row.type === "Credit" ? "text-emerald-700" : "text-neutral-800"}`}>
+          {formatINR(Number(v))}
+        </span>
+      ),
+    },
+  ];
+
+  const summaryCards = [
+    {
+      label: "Money In (Credits)",
+      value: formatINR(categoryTotals.totalCredits),
+      sub: `Across ${categoryTotals.count} entries`,
+      cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/60 border-emerald-200/80",
+      iconClass: "bg-emerald-100 text-emerald-700",
+      icon: <ArrowDownLeft className="h-4 w-4" />,
+    },
+    {
+      label: "Money Out (Debits)",
+      value: formatINR(categoryTotals.totalDebits),
+      sub: "Total payouts & disbursements",
+      cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/60 border-amber-200/80",
+      iconClass: "bg-amber-100 text-amber-700",
+      icon: <ArrowUpRight className="h-4 w-4" />,
+    },
+    {
+      label: "Book Difference",
+      value: formatINR(Math.abs(categoryTotals.netBalance)),
+      sub: `${categoryTotals.netBalance >= 0 ? "More money in" : "More money out"} • ${dateRangeLabel}`,
+      cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/60 border-blue-200/80",
+      iconClass: "bg-blue-100 text-primary-700",
+      icon: <BookOpen className="h-4 w-4" />,
+    },
+  ];
+
+  const todayStr = toIsoDate(new Date());
+  const d7Range = getPresetRange("7d");
+  const monthRange = getPresetRange("month");
+  const hasActiveFilters = Boolean(fromDate || toDate || entryTypeFilter !== "all" || search);
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-5">
+        {/* Hero Header */}
+        <div className="rounded-2xl bg-linear-to-r from-[#0A2463] via-[#1340A8] to-[#1D5BF2] p-6 text-white shadow-stripe flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <Breadcrumbs
+              items={[
+                { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                { label: t("ledger.title", "Ledger"), href: "/ledger" },
+                { label: tileMeta.title },
+              ]}
+            />
+            <h1 className="text-2xl font-extrabold text-white">{tileMeta.title}</h1>
+            <p className="text-sm text-blue-100">
+              {tileMeta.subtitle} • {dateRangeLabel}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link href="/ledger">
+              <Button
+                size="sm"
+                className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
+                icon={<ArrowLeft className="h-3.5 w-3.5" />}
+              >
+                All Books
+              </Button>
+            </Link>
+            <Button
+              size="sm"
+              className="bg-white/15 border border-white/25 text-white hover:bg-white/25"
+              icon={<Download className="h-3.5 w-3.5" />}
+              onClick={() =>
+                exportToPdf(`tarka-ledger-${tileId}`, `${tileMeta.title} (${dateRangeLabel})`, EXPORT_COLS, rowsForExport)
+              }
+            >
+              PDF
+            </Button>
+            <Button
+              size="sm"
+              className="bg-white/15 border border-white/25 text-white hover:bg-white/25"
+              icon={<FileSpreadsheet className="h-3.5 w-3.5" />}
+              onClick={() => exportToExcel(`tarka-ledger-${tileId}`, tileMeta.title, EXPORT_COLS, rowsForExport)}
+            >
+              Excel
+            </Button>
+            <Button
+              size="sm"
+              className="bg-white/15 border border-white/25 text-white hover:bg-white/25"
+              onClick={() => exportToCsv(`tarka-ledger-${tileId}`, EXPORT_COLS, rowsForExport)}
+            >
+              CSV
+            </Button>
+            <Button
+              className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
+              icon={<Plus className="h-4 w-4" />}
+              onClick={() => setVoucherOpen(true)}
+            >
+              Add New Entry
+            </Button>
+          </div>
+        </div>
+
+        {/* Clean 3-Card Book Summary */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {summaryCards.map((item) => (
+            <div key={item.label} className={`rounded-2xl border p-5 shadow-xs ${item.cardClass}`}>
+              <div className="flex items-center gap-2.5 mb-2.5">
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${item.iconClass}`}>
+                  {item.icon}
+                </div>
+                <p className="text-xs font-bold text-neutral-700">{item.label}</p>
+              </div>
+              <p className="text-2xl font-extrabold text-neutral-900">{item.value}</p>
+              <p className="text-xs text-neutral-500 mt-1.5">{item.sub}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Simple Date & Search Filter Bar */}
+        <Card className="rounded-2xl space-y-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-neutral-600 mr-1 flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-primary-600" />
+                Period:
+              </span>
+              {[
+                { label: "All Dates", action: () => applyDatePreset("all"), active: !fromDate && !toDate },
+                { label: "Today", action: () => applyDatePreset("today"), active: fromDate === todayStr && toDate === todayStr },
+                { label: "Last 7 Days", action: () => applyDatePreset("7d"), active: fromDate === d7Range.from && toDate === d7Range.to },
+                { label: "This Month", action: () => applyDatePreset("month"), active: fromDate === monthRange.from && toDate === monthRange.to },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={preset.action}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    preset.active
+                      ? "bg-primary-600 text-white shadow-xs"
+                      : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200/70"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label className="font-semibold text-neutral-600">From</label>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="h-9 px-3 rounded-lg border border-border bg-neutral-50 text-xs text-neutral-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+              />
+              <label className="font-semibold text-neutral-600">To</label>
+              <input
+                type="date"
+                value={toDate}
+                min={fromDate || undefined}
+                onChange={(e) => setToDate(e.target.value)}
+                className="h-9 px-3 rounded-lg border border-border bg-neutral-50 text-xs text-neutral-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2.5 border-t border-border-light items-center">
+            <div className="md:col-span-2">
+              <Input
+                placeholder={`Search ${tileMeta.title} by entry no, account, or details...`}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                leftIcon={<Search className="h-4 w-4" />}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 flex items-center gap-1 bg-neutral-100 p-1 rounded-xl">
+                {[
+                  { id: "all" as const, label: "All" },
+                  { id: "Credit" as const, label: "Money In" },
+                  { id: "Debit" as const, label: "Money Out" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setEntryTypeFilter(opt.id)}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      entryTypeFilter === opt.id
+                        ? "bg-white text-primary-700 shadow-xs"
+                        : "text-neutral-600 hover:text-neutral-900"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate("");
+                    setToDate("");
+                    setEntryTypeFilter("all");
+                    setSearch("");
+                  }}
+                  title="Reset Filters"
+                  className="p-2 rounded-xl border border-border text-neutral-600 hover:bg-neutral-100 cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </Card>
+
+        {/* Entries Table */}
+        <Card className="rounded-2xl space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-border-light">
+            <div>
+              <h2 className="text-base font-bold text-neutral-900">
+                {tileMeta.title} Entries ({visibleEntries.length})
+              </h2>
+              <p className="text-xs text-neutral-500 mt-0.5">
+                Showing entries only for {tileMeta.title}
+              </p>
+            </div>
+            <Badge variant="info">{dateRangeLabel}</Badge>
+          </div>
+
+          <Table data={visibleEntries} columns={columns} />
+        </Card>
+
+        {/* Add New Entry Modal */}
+        <Modal
+          isOpen={voucherOpen}
+          onClose={() => setVoucherOpen(false)}
+          title={`Add Entry — ${tileMeta.title}`}
+          subtitle="Record money received or paid in this account book"
+          icon={<BookOpen className="h-5 w-5" />}
+          size="md"
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setVoucherOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" form="category-voucher-form">
+                Save Entry
+              </Button>
+            </>
+          }
+        >
+          <form id="category-voucher-form" onSubmit={handleAddVoucher} className="space-y-4">
+            {/* Friendly Visual Direction Toggle */}
+            <div className="space-y-1.5">
+              <span className="block text-xs font-semibold text-neutral-700">What happened with the money? *</span>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, type: "Credit" })}
+                  className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    form.type === "Credit"
+                      ? "bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/15"
+                      : "bg-white border-border hover:bg-neutral-50"
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <ArrowDownLeft className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-extrabold text-neutral-900">Money In</p>
+                    <p className="text-[11px] text-neutral-500">Received / Deposit</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, type: "Debit" })}
+                  className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    form.type === "Debit"
+                      ? "bg-amber-50 border-amber-500 ring-2 ring-amber-500/15"
+                      : "bg-white border-border hover:bg-neutral-50"
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                    <ArrowUpRight className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-extrabold text-neutral-900">Money Out</p>
+                    <p className="text-[11px] text-neutral-500">Paid / Loan Given</p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-neutral-200/80 bg-neutral-50/60 p-4 space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <Select
+                  label="Choose Book *"
+                  value={form.ledgerCategory}
+                  onChange={(e) => handleCategoryChangeInForm(e.target.value as LedgerCategory)}
+                  options={[
+                    { label: "Gold Loan Book", value: "gold_loan" },
+                    { label: "Fixed Deposit (FD) Book", value: "fixed_deposit" },
+                    { label: "Share Capital Book", value: "share_capital" },
+                    { label: "Cash & Bank Book", value: "cash_bank" },
+                    { label: "Fees & Expenses Book", value: "income_expense" },
+                  ]}
+                />
+                <Input
+                  label="Entry Date *"
+                  type="date"
+                  value={form.date}
+                  onChange={(e) => setForm({ ...form, date: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <Select
+                  label="Account Name *"
+                  value={form.accountHead}
+                  onChange={(e) => setForm({ ...form, accountHead: e.target.value })}
+                  options={ACCOUNT_HEAD_OPTIONS[form.ledgerCategory].map((head) => ({
+                    label: head,
+                    value: head,
+                  }))}
+                />
+                <Input
+                  label="Amount (₹) *"
+                  type="number"
+                  min={1}
+                  placeholder="e.g. 5000"
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <Input
+                label="Loan / FD / Share No. (Optional)"
+                placeholder="e.g. GL-2026-3041"
+                value={form.subLedger}
+                onChange={(e) => setForm({ ...form, subLedger: e.target.value })}
+              />
+              <Input
+                label="Short Note / Details"
+                placeholder="e.g. Interest received..."
+                value={form.particulars}
+                onChange={(e) => setForm({ ...form, particulars: e.target.value })}
+              />
+            </div>
+          </form>
+        </Modal>
+      </div>
+    </DashboardLayout>
+  );
+}

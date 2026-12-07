@@ -1,0 +1,165 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Roboto+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  /* Tarka Urban Co-op Credit Society Brand Palette (Navy + Saffron + India Green) */
+  --color-primary-50: #EFF4FF;
+  --color-primary-100: #DCE7FE;
+  --color-primary-200: #B9CFFD;
+  --color-primary-300: #8BB0FA;
+  --color-primary-400: #5588F4;
+  --color-primary-500: #1E4CB0;
+  --color-primary-600: #153A8A;
+  --color-primary-700: #102D6E;
+  --color-primary-800: #0B2154;
+  --color-primary-900: #07163B;
+
+  --color-saffron-50: #FFF7ED;
+  --color-saffron-100: #FFEDD5;
+  --color-saffron-500: #E67E17;
+  --color-saffron-600: #C96A0E;
+
+  --color-success-50: #ECFDF3;
+  --color-success-100: #D1FAE0;
+  --color-success-500: #10A34A;
+  --color-success-600: #0B8A3E;
+  --color-success-700: #086D31;
+
+  --color-info-50: #F0F9FF;
+  --color-info-100: #E0F2FE;
+  --color-info-500: #0EA5E9;
+  --color-info-600: #0284C7;
+  --color-info-700: #0369A1;
+
+  --color-warning-50: #FFF7ED;
+  --color-warning-100: #FFEDD5;
+  --color-warning-500: #E67E17;
+  --color-warning-600: #C96A0E;
+  --color-warning-700: #9A4D09;
+
+  --color-error-50: #FEF2F2;
+  --color-error-100: #FEE2E2;
+  --color-error-500: #EF4444;
+  --color-error-600: #DC2626;
+  --color-error-700: #B91C1C;
+
+  --color-neutral-50: #F8FAFC;
+  --color-neutral-100: #F1F5F9;
+  --color-neutral-200: #E2E8F0;
+  --color-neutral-300: #CBD5E1;
+  --color-neutral-400: #94A3B8;
+  --color-neutral-500: #64748B;
+  --color-neutral-600: #475569;
+  --color-neutral-700: #334155;
+  --color-neutral-800: #1E293B;
+  --color-neutral-900: #0F172A;
+
+  --color-background-primary: #F4F7FC;
+  --color-border-light: #E2E8F0;
+  --color-border: #CBD5E1;
+
+  --radius-stripe: 8px;
+  --radius-stripe-lg: 12px;
+
+  --font-family-sans: Inter, system-ui, -apple-system, sans-serif;
+  --font-family-mono: 'Roboto Mono', ui-monospace, monospace;
+
+  --shadow-stripe: 0 4px 6px -1px rgba(21, 58, 138, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.05);
+  --shadow-stripe-lg: 0 18px 36px -8px rgba(21, 58, 138, 0.18), 0 8px 16px -6px rgba(15, 23, 42, 0.08);
+}
+
+* {
+  border-color: var(--color-border-light);
+}
+
+body {
+  background-color: var(--color-background-primary);
+  color: var(--color-neutral-900);
+  font-family: var(--font-family-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.focus-ring:focus-visible {
+  outline: 2px solid var(--color-primary-600);
+  outline-offset: 2px;
+}
+
+@keyframes tarka-progress {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+@keyframes tarka-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tarka-ripple {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes tarka-check-draw {
+  0% {
+    stroke-dashoffset: 36;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-tarka-progress {
+  animation: tarka-progress 1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-tarka-pop {
+  animation: tarka-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-tarka-ripple {
+  animation: tarka-ripple 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-tarka-check-draw {
+  stroke-dasharray: 36;
+  stroke-dashoffset: 36;
+  animation: tarka-check-draw 0.45s 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-tarka-page-bar {
+  animation: tarka-progress 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes tarka-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(240%);
+  }
+}
+
+.animate-tarka-indeterminate {
+  animation: tarka-indeterminate 1.05s ease-in-out infinite;
+}

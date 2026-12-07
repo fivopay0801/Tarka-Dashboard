@@ -1,0 +1,489 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  LabelList,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  ArrowRight,
+  BarChart3,
+  Calendar,
+  Coins,
+  FileBarChart2,
+  Landmark,
+  PieChart as PieChartIcon,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+  UserCheck,
+  Users,
+} from "lucide-react";
+import DashboardLayout from "@/components/layout/DashboardLayout";
+import { Badge, Card } from "@/components/ui";
+import { useLanguage } from "@/context/LanguageContext";
+import {
+  MOCK_CUSTOMERS,
+  MOCK_GOLD_LOANS,
+  MONTHLY_PORTFOLIO_CHART,
+  SOCIETY_STATS,
+  WEEKLY_PORTFOLIO_CHART,
+} from "@/lib/mockData";
+
+interface SparklineKpi {
+  title: string;
+  value: string;
+  trend: string;
+  cardClass: string;
+  iconBgClass: string;
+  strokeColor: string;
+  fillColor: string;
+  sparkPath: string;
+  icon: React.ReactNode;
+}
+
+export default function DashboardPage() {
+  const { t, language } = useLanguage();
+  const [timeframe, setTimeframe] = useState<"weekly" | "6m" | "3m">("6m");
+
+  const pendingKycList = MOCK_CUSTOMERS.filter((c) => c.kycStatus === "Pending");
+
+  const activeGoldLoans = MOCK_GOLD_LOANS.filter((g) => g.status === "Active").length;
+  const overdueGoldLoans = MOCK_GOLD_LOANS.filter((g) => g.status === "Overdue").length;
+  const reviewGoldLoans = MOCK_GOLD_LOANS.filter((g) => g.status === "Pending Review").length;
+
+  const chartData =
+    timeframe === "weekly"
+      ? WEEKLY_PORTFOLIO_CHART
+      : timeframe === "3m"
+        ? MONTHLY_PORTFOLIO_CHART.slice(-3)
+        : MONTHLY_PORTFOLIO_CHART;
+
+  const localeCode = language === "mr" ? "mr-IN" : language === "hi" ? "hi-IN" : "en-IN";
+  const todayDisplay = new Date().toLocaleDateString(localeCode, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
+  const portfolioDonut = [
+    { name: t("dashboard.fixedDeposits", "Fixed Deposits"), value: 14.85, share: "54.6%", color: "#1D5BF2", amount: "₹14.85 Cr" },
+    { name: t("dashboard.goldLoanBook", "Gold Loan Book"), value: 9.64, share: "35.5%", color: "#F59E0B", amount: "₹9.64 Cr" },
+    { name: t("dashboard.shareCapital", "Share Capital"), value: 2.7, share: "9.9%", color: "#0B8A3E", amount: "₹2.70 Cr" },
+  ];
+
+  const kpiCards: SparklineKpi[] = [
+    {
+      title: t("dashboard.totalMembers", "Total Members"),
+      value: SOCIETY_STATS.totalMembers.toLocaleString("en-IN"),
+      trend: "6.2%",
+      cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
+      iconBgClass: "bg-blue-100 text-blue-700",
+      strokeColor: "#1D5BF2",
+      fillColor: "#DBEAFE",
+      sparkPath: "M2 24 C14 21, 22 14, 34 16 C46 18, 56 8, 70 5",
+      icon: <Users className="h-4 w-4" />,
+    },
+    {
+      title: t("dashboard.activeMembers", "Active Members"),
+      value: SOCIETY_STATS.activeMembers.toLocaleString("en-IN"),
+      trend: "6.4%",
+      cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
+      iconBgClass: "bg-emerald-100 text-emerald-700",
+      strokeColor: "#0B8A3E",
+      fillColor: "#D1FAE5",
+      sparkPath: "M2 24 C16 20, 24 22, 36 14 C48 9, 58 10, 70 4",
+      icon: <UserCheck className="h-4 w-4" />,
+    },
+    {
+      title: t("dashboard.fdCorpus", "FD Corpus"),
+      value: "₹14.85 Cr",
+      trend: "8.1%",
+      cardClass: "bg-linear-to-br from-violet-50 via-white to-violet-50/70 border-violet-200/80",
+      iconBgClass: "bg-violet-100 text-violet-700",
+      strokeColor: "#7C3AED",
+      fillColor: "#EDE9FE",
+      sparkPath: "M2 23 C14 22, 24 17, 36 15 C48 13, 58 6, 70 4",
+      icon: <Landmark className="h-4 w-4" />,
+    },
+    {
+      title: t("dashboard.goldLoanBook", "Gold Loan Book"),
+      value: "₹9.64 Cr",
+      trend: "5.7%",
+      cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80",
+      iconBgClass: "bg-amber-100 text-amber-700",
+      strokeColor: "#E67E17",
+      fillColor: "#FEF3C7",
+      sparkPath: "M2 24 C14 19, 24 13, 36 16 C48 19, 58 9, 70 6",
+      icon: <Coins className="h-4 w-4" />,
+    },
+    {
+      title: t("dashboard.shareCapital", "Share Capital"),
+      value: "₹2.70 Cr",
+      trend: "4.3%",
+      cardClass: "bg-linear-to-br from-cyan-50 via-white to-teal-50/70 border-cyan-200/80",
+      iconBgClass: "bg-cyan-100 text-cyan-700",
+      strokeColor: "#0891B2",
+      fillColor: "#CFFAFE",
+      sparkPath: "M2 23 C16 22, 26 16, 38 14 C50 11, 60 8, 70 5",
+      icon: <PieChartIcon className="h-4 w-4" />,
+    },
+  ];
+
+  const bottomTiles = [
+    {
+      title: t("dashboard.memberManagement", "Member Management"),
+      subtitle: t("dashboard.memberManagementSub", "Manage members & KYC"),
+      href: "/customers",
+      bgClass: "bg-linear-to-br from-blue-50 to-indigo-50/60 border-blue-200/80 hover:border-blue-400",
+      iconClass: "bg-blue-100 text-blue-700",
+      arrowClass: "text-blue-700",
+      icon: <Users className="h-5 w-5" />,
+    },
+    {
+      title: t("dashboard.loanOperations", "Loan Operations"),
+      subtitle: t("dashboard.loanOperationsSub", "Track gold loans & EMIs"),
+      href: "/gold-loans",
+      bgClass: "bg-linear-to-br from-emerald-50 to-teal-50/60 border-emerald-200/80 hover:border-emerald-400",
+      iconClass: "bg-emerald-100 text-emerald-700",
+      arrowClass: "text-emerald-700",
+      icon: <Coins className="h-5 w-5" />,
+    },
+    {
+      title: t("dashboard.reportsAnalytics", "Reports & Analytics"),
+      subtitle: t("dashboard.reportsAnalyticsSub", "View & export PDF/Excel/CSV"),
+      href: "/reports",
+      bgClass: "bg-linear-to-br from-violet-50 to-purple-50/60 border-violet-200/80 hover:border-violet-400",
+      iconClass: "bg-violet-100 text-violet-700",
+      arrowClass: "text-violet-700",
+      icon: <FileBarChart2 className="h-5 w-5" />,
+    },
+  ];
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-5">
+        {/* Executive Hero Banner */}
+        <div className="relative overflow-hidden rounded-2xl bg-linear-to-r from-[#0A2463] via-[#1340A8] to-[#1D5BF2] p-6 sm:p-7 text-white shadow-stripe">
+          <div className="absolute right-0 top-0 bottom-0 w-72 opacity-15 pointer-events-none">
+            <svg viewBox="0 0 300 140" className="w-full h-full" fill="none">
+              <rect x="130" y="35" width="38" height="105" stroke="white" strokeWidth="1.5" />
+              <rect x="176" y="18" width="44" height="122" stroke="white" strokeWidth="1.5" />
+              <rect x="228" y="48" width="36" height="92" stroke="white" strokeWidth="1.5" />
+              <circle cx="85" cy="40" r="28" stroke="white" strokeWidth="1" strokeDasharray="4 4" />
+            </svg>
+          </div>
+
+          <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                {t("dashboard.title", "Society Overview")}
+              </h1>
+              <p className="text-sm text-blue-100">
+                {t(
+                  "dashboard.subtitle",
+                  "Track your society's portfolio, KYC, shares, FDs and gold loans"
+                )}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex items-center gap-2 rounded-xl bg-white/15 border border-white/20 px-3.5 py-2 text-xs font-semibold backdrop-blur-xs">
+                <Calendar className="h-4 w-4 text-blue-100" />
+                <span>{todayDisplay}</span>
+              </div>
+              <div className="inline-flex items-center gap-2 rounded-xl bg-emerald-500/25 border border-emerald-300/35 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-xs">
+                <ShieldCheck className="h-4 w-4 text-emerald-300" />
+                <span>{t("brand.slogan", "Trust is Power !")}</span>
+                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 5 Pastel KPI Cards with Mini Sparklines */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          {kpiCards.map((card) => (
+            <div
+              key={card.title}
+              className={`rounded-2xl border p-4 shadow-xs hover:shadow-stripe transition-shadow flex flex-col justify-between ${card.cardClass}`}
+            >
+              <div className="flex items-center gap-2.5 mb-3">
+                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${card.iconBgClass}`}>
+                  {card.icon}
+                </div>
+                <p className="text-xs font-bold text-neutral-700 leading-tight">{card.title}</p>
+              </div>
+
+              <div className="flex items-end justify-between gap-2">
+                <div>
+                  <p className="text-2xl font-extrabold text-neutral-900 tracking-tight leading-none">
+                    {card.value}
+                  </p>
+                  <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-success-600">
+                    <TrendingUp className="h-3 w-3 shrink-0" />
+                    <span>{card.trend}</span>
+                    <span className="font-medium text-neutral-500">
+                      {t("dashboard.vsLastMonth", "vs last month")}
+                    </span>
+                  </p>
+                </div>
+
+                <svg viewBox="0 0 72 28" className="w-16 h-7 shrink-0" fill="none" aria-hidden="true">
+                  <path d={`${card.sparkPath} L70 28 L2 28 Z`} fill={card.fillColor} opacity="0.7" />
+                  <path d={card.sparkPath} stroke={card.strokeColor} strokeWidth="2.2" strokeLinecap="round" />
+                </svg>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Middle Row: Portfolio Growth Bar Chart + Portfolio Mix Donut */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <Card className="lg:col-span-2 space-y-4 rounded-2xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0 mt-0.5">
+                  <BarChart3 className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-neutral-900">
+                    {t("dashboard.portfolioGrowth", "Portfolio Growth (₹ in Lakhs)")}
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    {t(
+                      "dashboard.portfolioGrowthSub",
+                      "Monthly growth across Fixed Deposits, Gold Loans & Share Capital"
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-3 text-xs font-semibold text-neutral-700">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#1D5BF2]" />{" "}
+                    {t("dashboard.fdShort", "FD")}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />{" "}
+                    {t("dashboard.goldLoansShort", "Gold Loans")}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-success-600" />{" "}
+                    {t("dashboard.sharesShort", "Shares")}
+                  </span>
+                </div>
+
+                <select
+                  aria-label="Chart timeframe"
+                  value={timeframe}
+                  onChange={(e) => setTimeframe(e.target.value as "weekly" | "6m" | "3m")}
+                  className="rounded-xl border border-border-light bg-neutral-50 px-2.5 py-1.5 text-xs font-semibold text-neutral-700 focus:outline-none cursor-pointer"
+                >
+                  <option value="weekly">{t("common.weekly", "Weekly")}</option>
+                  <option value="6m">{t("dashboard.sixMonths", "6 Months")}</option>
+                  <option value="3m">{t("dashboard.threeMonths", "3 Months")}</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="h-72 w-full pt-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartData} margin={{ top: 20, right: 8, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#475569" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 12, fill: "#475569" }} axisLine={false} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: "12px",
+                      border: "1px solid #E2E8F0",
+                      boxShadow: "0 10px 25px -5px rgba(15,23,42,0.12)",
+                    }}
+                  />
+                  <Bar dataKey="fdLakhs" name={t("dashboard.fdShort", "FD")} fill="#1D5BF2" radius={[6, 6, 0, 0]}>
+                    <LabelList dataKey="fdLakhs" position="top" style={{ fontSize: 10, fontWeight: 700, fill: "#1E293B" }} />
+                  </Bar>
+                  <Bar dataKey="goldLoanLakhs" name={t("dashboard.goldLoansShort", "Gold Loans")} fill="#F59E0B" radius={[6, 6, 0, 0]}>
+                    <LabelList dataKey="goldLoanLakhs" position="top" style={{ fontSize: 10, fontWeight: 700, fill: "#1E293B" }} />
+                  </Bar>
+                  <Bar dataKey="sharesLakhs" name={t("dashboard.sharesShort", "Shares")} fill="#0B8A3E" radius={[6, 6, 0, 0]}>
+                    <LabelList dataKey="sharesLakhs" position="top" style={{ fontSize: 10, fontWeight: 700, fill: "#1E293B" }} />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+
+          {/* Portfolio Mix Donut Chart */}
+          <Card className="space-y-4 rounded-2xl flex flex-col justify-between">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center">
+                  <PieChartIcon className="h-4 w-4" />
+                </div>
+                <h2 className="text-base font-bold text-neutral-900">
+                  {t("dashboard.portfolioMix", "Portfolio Mix")}
+                </h2>
+              </div>
+              <Link
+                href="/reports"
+                className="inline-flex items-center gap-1 rounded-xl border border-border-light px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+              >
+                <span>{t("dashboard.viewDetails", "View Details")}</span>
+                <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <div className="relative w-36 h-36 shrink-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={portfolioDonut}
+                      dataKey="value"
+                      nameKey="name"
+                      innerRadius={42}
+                      outerRadius={62}
+                      paddingAngle={3}
+                      stroke="none"
+                    >
+                      {portfolioDonut.map((entry) => (
+                        <Cell key={entry.name} fill={entry.color} />
+                      ))}
+                    </Pie>
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
+                  <span className="text-sm font-extrabold text-neutral-900">₹27.19 Cr</span>
+                  <span className="text-[10px] font-semibold text-neutral-500">
+                    {t("dashboard.total", "Total")}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 space-y-2.5 min-w-0">
+                {portfolioDonut.map((item) => (
+                  <div key={item.name} className="flex items-start justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-neutral-700 truncate">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                      <span className="truncate">{item.name}</span>
+                    </span>
+                    <div className="text-right shrink-0">
+                      <p className="font-bold text-neutral-900">{item.amount}</p>
+                      <p className="text-[10px] text-neutral-400">({item.share})</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-border-light flex flex-wrap items-center gap-2">
+              <Badge dot variant="success">
+                {activeGoldLoans} {t("dashboard.activeGold", "Active Gold")}
+              </Badge>
+              <Badge dot variant="warning">
+                {reviewGoldLoans} {t("dashboard.review", "Review")}
+              </Badge>
+              <Badge dot variant="error">
+                {overdueGoldLoans} {t("dashboard.overdue", "Overdue")}
+              </Badge>
+            </div>
+          </Card>
+        </div>
+
+        {/* Bottom Row: 3 Action Tiles + Pending KYC Queue */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {bottomTiles.map((tile) => (
+              <Link
+                key={tile.href}
+                href={tile.href}
+                className={`rounded-2xl border p-5 transition-all shadow-xs hover:shadow-stripe flex flex-col justify-between gap-4 ${tile.bgClass}`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${tile.iconClass}`}>
+                    {tile.icon}
+                  </div>
+                  <span className={`w-8 h-8 rounded-full bg-white/80 flex items-center justify-center shadow-2xs ${tile.arrowClass}`}>
+                    <ArrowRight className="h-4 w-4" />
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-neutral-900">{tile.title}</h3>
+                  <p className="text-xs text-neutral-600 mt-0.5">{tile.subtitle}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+
+          <Card className="rounded-2xl flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-neutral-900">
+                  {t("dashboard.pendingKycQueue", "Pending KYC Queue")}
+                </h2>
+                <p className="text-xs text-neutral-500 mt-0.5">
+                  {t("dashboard.pendingKycSub", "Members awaiting KYC verification")}
+                </p>
+              </div>
+              <Badge variant="warning">
+                {SOCIETY_STATS.pendingKyc} {t("dashboard.pendingBadge", "Pending")}
+              </Badge>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <div className="flex items-center -space-x-2">
+                {pendingKycList.map((cust, i) => {
+                  const initials = cust.fullName
+                    .split(" ")
+                    .map((n) => n[0])
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase();
+                  const colors = [
+                    "bg-blue-600 text-white",
+                    "bg-saffron-500 text-white",
+                    "bg-emerald-600 text-white",
+                  ];
+                  return (
+                    <div
+                      key={cust.id}
+                      title={cust.fullName}
+                      className={`w-9 h-9 rounded-full border-2 border-white text-xs font-extrabold flex items-center justify-center shadow-2xs ${
+                        colors[i % colors.length]
+                      }`}
+                    >
+                      {initials}
+                    </div>
+                  );
+                })}
+                <div className="w-9 h-9 rounded-full border-2 border-white bg-neutral-100 text-neutral-700 text-xs font-bold flex items-center justify-center">
+                  +{Math.max(0, SOCIETY_STATS.pendingKyc - pendingKycList.length)}
+                </div>
+              </div>
+
+              <Link
+                href="/customers"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D5BF2] px-4 py-2 text-xs font-bold text-white hover:bg-primary-700 transition-colors shadow-xs shrink-0"
+              >
+                <span>{t("dashboard.viewQueue", "View Queue")}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </DashboardLayout>
+  );
+}

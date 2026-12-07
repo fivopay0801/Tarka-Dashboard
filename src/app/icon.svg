@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#FFFFFF" />
+  <rect x="2" y="2" width="60" height="60" rx="12" stroke="#E2E8F0" stroke-width="2" />
+  <!-- Tricolor Leaf Mark -->
+  <path d="M12 18C18 14 26 15 31 20H14L12 18Z" fill="#E67E17" />
+  <circle cx="21" cy="27" r="4.5" stroke="#153A8A" stroke-width="2.5" fill="none" />
+  <path d="M14 34H31C28 40 20 43 13 38L14 34Z" fill="#0B8A3E" />
+  <path d="M29 40L34 46" stroke="#0B8A3E" stroke-width="3" stroke-linecap="round" />
+  <!-- TARKA Bold T -->
+  <path d="M35 19H54V25H47.5V45H41.5V25H35V19Z" fill="#153A8A" />
+  <rect x="38" y="31" width="12" height="3" rx="1.5" fill="#E67E17" />
+</svg>

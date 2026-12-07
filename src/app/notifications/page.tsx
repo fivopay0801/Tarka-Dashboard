@@ -1,0 +1,759 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Archive,
+  Bell,
+  CheckCircle2,
+  Coins,
+  Eye,
+  FileText,
+  Landmark,
+  Megaphone,
+  Plus,
+  Search,
+  Send,
+  Smartphone,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import DashboardLayout from "@/components/layout/DashboardLayout";
+import {
+  Badge,
+  Breadcrumbs,
+  Button,
+  Card,
+  Input,
+  Modal,
+  Select,
+  Table,
+  useToast,
+  type TableColumn,
+} from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
+import {
+  LIVE_GOLD_RATE_MOCK,
+  MOCK_CUSTOMER_NOTIFICATIONS,
+  MOCK_FD_PRODUCTS,
+  MOCK_GOLD_LOAN_PRODUCTS,
+} from "@/lib/mockData";
+import { formatINR } from "@/lib/utils";
+import type {
+  CustomerNotificationRecord,
+  FdProductRecord,
+  GoldLoanProductRecord,
+  NotificationAudience,
+  NotificationCategory,
+  NotificationChannel,
+} from "@/types";
+
+const NOTIFICATIONS_STORAGE_KEY = "tarka_customer_notifications_v1";
+const FD_PRODUCTS_STORAGE_KEY = "tarka_fd_products";
+const GOLD_LOAN_PRODUCTS_KEY = "tarka_gold_loan_products";
+const GOLD_RATE_STORAGE_KEY = "tarka_live_gold_rates";
+
+const CATEGORIES: Array<"All" | NotificationCategory> = [
+  "All",
+  "New Product",
+  "Rate Update",
+  "Announcement",
+  "Society Notice",
+];
+
+const AUDIENCE_OPTIONS: NotificationAudience[] = [
+  "All Members",
+  "FD Holders",
+  "Gold Loan Borrowers",
+  "Shareholders",
+];
+
+const CHANNEL_OPTIONS: NotificationChannel[] = ["App Push", "WhatsApp", "SMS"];
+
+function CustomerPhonePreview({
+  title,
+  message,
+  category,
+  audience,
+  channels,
+}: {
+  title: string;
+  message: string;
+  category: NotificationCategory;
+  audience: NotificationAudience;
+  channels: NotificationChannel[];
+}) {
+  return (
+    <div className="rounded-2xl border border-neutral-200 bg-linear-to-b from-slate-100 to-slate-50 p-4 space-y-3">
+      <div className="flex items-center justify-between text-[11px] font-bold text-neutral-500">
+        <span className="inline-flex items-center gap-1.5 text-primary-700">
+          <Smartphone className="h-3.5 w-3.5" />
+          Customer Mobile Preview
+        </span>
+        <span>{audience}</span>
+      </div>
+
+      {/* Simulated Member App Notification Card */}
+      <div className="rounded-2xl bg-white border border-blue-200/80 shadow-sm p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-primary-700 text-white text-[10px] font-black flex items-center justify-center">
+              TU
+            </div>
+            <div>
+              <p className="text-[11px] font-extrabold text-neutral-900 leading-none">
+                Tarka Co-op Member App
+              </p>
+              <p className="text-[10px] text-neutral-400 mt-0.5">Just now</p>
+            </div>
+          </div>
+          <Badge variant={category === "New Product" ? "success" : category === "Rate Update" ? "warning" : "info"}>
+            {category}
+          </Badge>
+        </div>
+
+        <p className="text-sm font-extrabold text-neutral-900 leading-snug">
+          {title.trim() || "Your notification headline appears here..."}
+        </p>
+
+        <p className="text-xs text-neutral-600 leading-relaxed whitespace-pre-line">
+          {message.trim() || "Write a clear message for Tarka society members to see on their mobile app or SMS."}
+        </p>
+
+        <div className="pt-2 border-t border-border-light flex flex-wrap items-center justify-between gap-2 text-[10px] text-neutral-500">
+          <span>Channels: {channels.length > 0 ? channels.join(", ") : "None selected"}</span>
+          <span className="font-semibold text-primary-700">Tarka Main Office</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function CustomerNotificationsPage() {
+  const { user, can } = useAuth();
+  const { t } = useLanguage();
+  const { addToast } = useToast();
+
+  const [notifications, setNotifications] = useState<CustomerNotificationRecord[]>(MOCK_CUSTOMER_NOTIFICATIONS);
+  const [categoryFilter, setCategoryFilter] = useState<"All" | NotificationCategory>("All");
+  const [search, setSearch] = useState("");
+  const [isComposeOpen, setIsComposeOpen] = useState(false);
+  const [previewItem, setPreviewItem] = useState<CustomerNotificationRecord | null>(null);
+
+  const [fdProducts, setFdProducts] = useState<FdProductRecord[]>(MOCK_FD_PRODUCTS);
+  const [goldProducts, setGoldProducts] = useState<GoldLoanProductRecord[]>(MOCK_GOLD_LOAN_PRODUCTS);
+  const [goldRates, setGoldRates] = useState(LIVE_GOLD_RATE_MOCK);
+
+  const [form, setForm] = useState({
+    title: "",
+    message: "",
+    category: "New Product" as NotificationCategory,
+    audience: "All Members" as NotificationAudience,
+    channels: ["App Push", "WhatsApp"] as NotificationChannel[],
+    linkedProductName: "",
+    publishNow: true,
+  });
+
+  useEffect(() => {
+    try {
+      const savedNotifs = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+      if (savedNotifs) {
+        const parsed = JSON.parse(savedNotifs);
+        if (Array.isArray(parsed) && parsed.length > 0) setNotifications(parsed);
+      }
+
+      const savedFd = localStorage.getItem(FD_PRODUCTS_STORAGE_KEY);
+      if (savedFd) {
+        const parsedFd = JSON.parse(savedFd);
+        if (Array.isArray(parsedFd) && parsedFd.length > 0) setFdProducts(parsedFd);
+      }
+
+      const savedGold = localStorage.getItem(GOLD_LOAN_PRODUCTS_KEY);
+      if (savedGold) {
+        const parsedGold = JSON.parse(savedGold);
+        if (Array.isArray(parsedGold) && parsedGold.length > 0) setGoldProducts(parsedGold);
+      }
+
+      const savedRates = localStorage.getItem(GOLD_RATE_STORAGE_KEY);
+      if (savedRates) {
+        const parsedRates = JSON.parse(savedRates);
+        if (parsedRates?.rate22KPerGram) setGoldRates(parsedRates);
+      }
+    } catch {
+      // fallback to defaults
+    }
+  }, []);
+
+  const persistNotifications = (next: CustomerNotificationRecord[]) => {
+    setNotifications(next);
+    localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(next));
+  };
+
+  const toggleChannel = (ch: NotificationChannel) => {
+    setForm((prev) => ({
+      ...prev,
+      channels: prev.channels.includes(ch)
+        ? prev.channels.filter((c) => c !== ch)
+        : [...prev.channels, ch],
+    }));
+  };
+
+  const applyQuickTemplate = (preset: "fd" | "gold" | "rate" | "notice") => {
+    if (preset === "fd") {
+      const fd = fdProducts.find((p) => p.status === "Active") || fdProducts[0];
+      setForm((prev) => ({
+        ...prev,
+        category: "New Product",
+        audience: "All Members",
+        linkedProductName: fd.name,
+        title: `New FD Scheme: ${fd.name} @ ${fd.interestRatePA}% P.A.`,
+        message: `Dear Member, invest in ${fd.name} offering ${fd.interestRatePA}% P.A. (${fd.payoutMode} payout) for ${fd.minTenureMonths}–${fd.maxTenureMonths} months. Minimum deposit ${formatINR(fd.minAmount)}. Visit Tarka Main Office today!`,
+      }));
+    } else if (preset === "gold") {
+      const gl = goldProducts.find((p) => p.status === "Active") || goldProducts[0];
+      setForm((prev) => ({
+        ...prev,
+        category: "New Product",
+        audience: "All Members",
+        linkedProductName: gl.name,
+        title: `Gold Loan Scheme: ${gl.name} (${gl.interestRatePA}% P.A.)`,
+        message: `Instant gold loans available under ${gl.name} at ${gl.interestRatePA}% P.A. with up to ${gl.maxLtvPercent}% Loan-to-Value (LTV) on ${gl.allowedPurities} gold. Fast disbursement via IMPS / NEFT / RTGS!`,
+      }));
+    } else if (preset === "rate") {
+      setForm((prev) => ({
+        ...prev,
+        category: "Rate Update",
+        audience: "Gold Loan Borrowers",
+        linkedProductName: "Live Gold Rate",
+        title: "Today's Society Gold Loan Rate Updated",
+        message: `Updated gold valuation rates effective today: 24K ${formatINR(goldRates.rate24KPerGram)}/g, 22K ${formatINR(goldRates.rate22KPerGram)}/g, 18K ${formatINR(goldRates.rate18KPerGram)}/g at Tarka Urban Co-op Credit Society Ltd.`,
+      }));
+    } else {
+      setForm((prev) => ({
+        ...prev,
+        category: "Society Notice",
+        audience: "All Members",
+        linkedProductName: "",
+        title: "Important Society Counter & Notice Update",
+        message:
+          "Dear Member, please note upcoming society office timings and service desk availability at Tarka Main Office. For assistance, contact the counter desk.",
+      }));
+    }
+  };
+
+  const handlePublishNotification = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.title.trim() || !form.message.trim()) {
+      addToast({ type: "error", message: "Please enter both notification title and message" });
+      return;
+    }
+    if (form.channels.length === 0) {
+      addToast({ type: "error", message: "Please select at least one delivery channel" });
+      return;
+    }
+
+    const nowLabel = new Date().toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    const created: CustomerNotificationRecord = {
+      id: `notif-${Date.now()}`,
+      title: form.title.trim(),
+      message: form.message.trim(),
+      category: form.category,
+      audience: form.audience,
+      channels: form.channels,
+      linkedProductName: form.linkedProductName || undefined,
+      status: form.publishNow ? "Live" : "Draft",
+      publishedAt: form.publishNow ? nowLabel : "Draft",
+      publishedBy: user?.fullName || "Society Admin",
+    };
+
+    persistNotifications([created, ...notifications]);
+    setIsComposeOpen(false);
+    setForm({
+      title: "",
+      message: "",
+      category: "New Product",
+      audience: "All Members",
+      channels: ["App Push", "WhatsApp"],
+      linkedProductName: "",
+      publishNow: true,
+    });
+    addToast({
+      type: "success",
+      message: created.status === "Live" ? "Notification published to customers" : "Saved notification as Draft",
+    });
+  };
+
+  const handleStatusChange = (id: string, nextStatus: CustomerNotificationRecord["status"]) => {
+    const nowLabel = new Date().toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    const next = notifications.map((n) =>
+      n.id === id
+        ? {
+            ...n,
+            status: nextStatus,
+            publishedAt: nextStatus === "Live" ? nowLabel : n.publishedAt,
+          }
+        : n
+    );
+    persistNotifications(next);
+    setPreviewItem((prev) =>
+      prev && prev.id === id
+        ? { ...prev, status: nextStatus, publishedAt: nextStatus === "Live" ? nowLabel : prev.publishedAt }
+        : prev
+    );
+    addToast({ type: "info", message: `Notification marked as ${nextStatus}` });
+  };
+
+  const handleDelete = (id: string) => {
+    persistNotifications(notifications.filter((n) => n.id !== id));
+    setPreviewItem(null);
+    addToast({ type: "info", message: "Notification removed" });
+  };
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return notifications.filter((item) => {
+      if (categoryFilter !== "All" && item.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.message.toLowerCase().includes(q) ||
+        (item.linkedProductName || "").toLowerCase().includes(q)
+      );
+    });
+  }, [notifications, categoryFilter, search]);
+
+  const canPublish = can("notifications:publish");
+
+  const columns: TableColumn<CustomerNotificationRecord>[] = [
+    {
+      key: "title",
+      header: "Notification & Message",
+      sortable: true,
+      render: (_, row) => (
+        <div className="max-w-md">
+          <p className="font-bold text-neutral-900">{row.title}</p>
+          <p className="text-xs text-neutral-500 truncate mt-0.5">{row.message}</p>
+        </div>
+      ),
+    },
+    {
+      key: "category",
+      header: "Category",
+      render: (v) => (
+        <Badge variant={v === "New Product" ? "success" : v === "Rate Update" ? "warning" : "info"}>
+          {String(v)}
+        </Badge>
+      ),
+    },
+    {
+      key: "audience",
+      header: "Target Audience",
+      render: (v) => <span className="text-xs font-semibold text-neutral-700">{String(v)}</span>,
+    },
+    {
+      key: "channels",
+      header: "Channels",
+      render: (_, row) => (
+        <span className="text-xs text-neutral-600">{row.channels.join(" • ")}</span>
+      ),
+    },
+    {
+      key: "publishedAt",
+      header: "Published",
+      render: (_, row) => (
+        <div className="text-xs">
+          <p className="font-medium text-neutral-800">{row.publishedAt}</p>
+          <p className="text-neutral-500">By {row.publishedBy}</p>
+        </div>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (v) => (
+        <Badge dot variant={v === "Live" ? "success" : v === "Draft" ? "warning" : "neutral"}>
+          {String(v)}
+        </Badge>
+      ),
+    },
+    {
+      key: "id",
+      header: "Action",
+      render: (_, row) => (
+        <button
+          type="button"
+          title="Preview Customer Notification"
+          aria-label={`Preview ${row.title}`}
+          onClick={() => setPreviewItem(row)}
+          className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors cursor-pointer"
+        >
+          <Eye className="h-4 w-4" />
+        </button>
+      ),
+    },
+  ];
+
+  const liveCount = notifications.filter((n) => n.status === "Live").length;
+  const productRateCount = notifications.filter(
+    (n) => n.category === "New Product" || n.category === "Rate Update"
+  ).length;
+  const draftArchiveCount = notifications.filter((n) => n.status !== "Live").length;
+
+  const kpis = [
+    {
+      label: "Live Customer Updates",
+      value: String(liveCount),
+      sub: "Currently visible on customer side",
+      cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
+      iconClass: "bg-emerald-100 text-emerald-700",
+      icon: <Bell className="h-4 w-4" />,
+    },
+    {
+      label: "Product & Rate Alerts",
+      value: String(productRateCount),
+      sub: "New FD, Gold Loan & Gold Rate updates",
+      cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
+      iconClass: "bg-blue-100 text-primary-700",
+      icon: <Sparkles className="h-4 w-4" />,
+    },
+    {
+      label: "Draft & Archived",
+      value: String(draftArchiveCount),
+      sub: "Saved drafts or past notices",
+      cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80",
+      iconClass: "bg-amber-100 text-amber-700",
+      icon: <Archive className="h-4 w-4" />,
+    },
+  ];
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-5">
+        {/* Hero Header */}
+        <div className="rounded-2xl bg-linear-to-r from-[#0A2463] via-[#1340A8] to-[#1D5BF2] p-6 text-white shadow-stripe flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <Breadcrumbs
+              items={[
+                { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                { label: t("nav.notifications", "Customer Updates") },
+              ]}
+            />
+            <h1 className="text-2xl font-extrabold text-white">Customer Updates &amp; Notifications</h1>
+            <p className="text-sm text-blue-100">
+              Publish new FD / Gold Loan products, rate updates, and society announcements to members.
+            </p>
+          </div>
+
+          {canPublish && (
+            <Button
+              className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm shrink-0"
+              icon={<Plus className="h-4 w-4" />}
+              onClick={() => setIsComposeOpen(true)}
+            >
+              New Notification
+            </Button>
+          )}
+        </div>
+
+        {/* KPI Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {kpis.map((item) => (
+            <div key={item.label} className={`rounded-2xl border p-4 shadow-xs ${item.cardClass}`}>
+              <div className="flex items-center gap-2.5 mb-2">
+                <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${item.iconClass}`}>
+                  {item.icon}
+                </div>
+                <p className="text-xs font-bold text-neutral-700">{item.label}</p>
+              </div>
+              <p className="text-2xl font-extrabold text-neutral-900">{item.value}</p>
+              <p className="text-xs text-neutral-500 mt-1">{item.sub}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Filter & Search Bar */}
+        <Card className="rounded-2xl space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                  categoryFilter === cat
+                    ? "bg-primary-600 text-white shadow-xs"
+                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200/80"
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <Input
+            placeholder="Search updates by title, message, or linked scheme..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            leftIcon={<Search className="h-4 w-4" />}
+          />
+        </Card>
+
+        {/* Notifications Table */}
+        <Table data={filtered} columns={columns} />
+
+        {/* Compose Notification Modal with Live Phone Preview */}
+        <Modal
+          isOpen={isComposeOpen}
+          onClose={() => setIsComposeOpen(false)}
+          title="Send Customer Update / Notification"
+          subtitle="Compose an announcement or pick a product template and preview how members see it"
+          icon={<Megaphone className="h-5 w-5" />}
+          size="xl"
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setIsComposeOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" form="compose-notification-form" icon={<Send className="h-4 w-4" />}>
+                {form.publishNow ? "Publish to Customers" : "Save as Draft"}
+              </Button>
+            </>
+          }
+        >
+          <form id="compose-notification-form" onSubmit={handlePublishNotification} className="space-y-5">
+            {/* 1-Click Quick Templates */}
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-neutral-600">
+                Quick Fill Templates
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => applyQuickTemplate("fd")}
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-100/70 text-xs font-bold text-indigo-900 cursor-pointer transition-colors"
+                >
+                  <Landmark className="h-4 w-4 shrink-0" />
+                  <span>New FD Scheme</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickTemplate("gold")}
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 text-xs font-bold text-amber-900 cursor-pointer transition-colors"
+                >
+                  <Coins className="h-4 w-4 shrink-0" />
+                  <span>Gold Loan Scheme</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickTemplate("rate")}
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100/70 text-xs font-bold text-emerald-900 cursor-pointer transition-colors"
+                >
+                  <Sparkles className="h-4 w-4 shrink-0" />
+                  <span>Today&apos;s Gold Rate</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickTemplate("notice")}
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-xs font-bold text-neutral-800 cursor-pointer transition-colors"
+                >
+                  <FileText className="h-4 w-4 shrink-0" />
+                  <span>Society Notice</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left: Form */}
+              <div className="lg:col-span-7 space-y-4">
+                <Input
+                  label="Notification Title *"
+                  placeholder="e.g. New FD Scheme Launched @ 9.25% P.A."
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  required
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <Select
+                    label="Update Category *"
+                    value={form.category}
+                    onChange={(e) => setForm({ ...form, category: e.target.value as NotificationCategory })}
+                    options={[
+                      { label: "New Product", value: "New Product" },
+                      { label: "Rate Update", value: "Rate Update" },
+                      { label: "Announcement", value: "Announcement" },
+                      { label: "Society Notice", value: "Society Notice" },
+                    ]}
+                  />
+                  <Select
+                    label="Target Audience *"
+                    value={form.audience}
+                    onChange={(e) => setForm({ ...form, audience: e.target.value as NotificationAudience })}
+                    options={AUDIENCE_OPTIONS.map((a) => ({ label: a, value: a }))}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="notif-message" className="block text-xs font-semibold text-neutral-700">
+                    Message for Customers *
+                  </label>
+                  <textarea
+                    id="notif-message"
+                    rows={4}
+                    placeholder="Write clear details of the new product, interest rate, or announcement..."
+                    value={form.message}
+                    onChange={(e) => setForm({ ...form, message: e.target.value })}
+                    className="w-full rounded-xl border border-border bg-white p-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold text-neutral-700">Delivery Channels *</span>
+                  <div className="flex flex-wrap gap-2.5">
+                    {CHANNEL_OPTIONS.map((ch) => {
+                      const active = form.channels.includes(ch);
+                      return (
+                        <label
+                          key={ch}
+                          className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                            active
+                              ? "bg-blue-50 border-primary-500 text-primary-800"
+                              : "bg-white border-border text-neutral-600"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={active}
+                            onChange={() => toggleChannel(ch)}
+                            className="h-3.5 w-3.5 rounded text-primary-600"
+                          />
+                          <span>{ch}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2.5 p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.publishNow}
+                    onChange={(e) => setForm({ ...form, publishNow: e.target.checked })}
+                    className="h-4 w-4 rounded text-emerald-600"
+                  />
+                  <span className="text-xs font-bold text-neutral-800">
+                    Publish immediately to customer notification feed
+                  </span>
+                </label>
+              </div>
+
+              {/* Right: Live Phone Preview */}
+              <div className="lg:col-span-5">
+                <CustomerPhonePreview
+                  title={form.title}
+                  message={form.message}
+                  category={form.category}
+                  audience={form.audience}
+                  channels={form.channels}
+                />
+              </div>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Preview & Manage Existing Notification Modal */}
+        <Modal
+          isOpen={!!previewItem}
+          onClose={() => setPreviewItem(null)}
+          title="Customer Notification Details"
+          subtitle={previewItem ? `Published by ${previewItem.publishedBy} • ${previewItem.publishedAt}` : ""}
+          icon={<Bell className="h-5 w-5" />}
+          size="md"
+          footer={
+            previewItem && (
+              <div className="flex items-center justify-between w-full gap-2">
+                {canPublish ? (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    icon={<Trash2 className="h-4 w-4" />}
+                    onClick={() => handleDelete(previewItem.id)}
+                  >
+                    Delete
+                  </Button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" onClick={() => setPreviewItem(null)}>
+                    Close
+                  </Button>
+                  {canPublish &&
+                    (previewItem.status === "Live" ? (
+                      <Button
+                        variant="secondary"
+                        icon={<Archive className="h-4 w-4" />}
+                        onClick={() => handleStatusChange(previewItem.id, "Archived")}
+                      >
+                        Archive
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="success"
+                        icon={<CheckCircle2 className="h-4 w-4" />}
+                        onClick={() => handleStatusChange(previewItem.id, "Live")}
+                      >
+                        Publish Live
+                      </Button>
+                    ))}
+                </div>
+              </div>
+            )
+          }
+        >
+          {previewItem && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-neutral-500 font-semibold">Current Status</span>
+                <Badge
+                  dot
+                  variant={
+                    previewItem.status === "Live"
+                      ? "success"
+                      : previewItem.status === "Draft"
+                      ? "warning"
+                      : "neutral"
+                  }
+                >
+                  {previewItem.status}
+                </Badge>
+              </div>
+              <CustomerPhonePreview
+                title={previewItem.title}
+                message={previewItem.message}
+                category={previewItem.category}
+                audience={previewItem.audience}
+                channels={previewItem.channels}
+              />
+            </div>
+          )}
+        </Modal>
+      </div>
+    </DashboardLayout>
+  );
+}
