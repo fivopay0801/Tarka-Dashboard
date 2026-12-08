@@ -1,0 +1,929 @@
+import type { RoleDefinition } from "@/lib/rbac";
+import type {
+  ActiveRole,
+  AuthUser,
+  CustomerNotificationRecord,
+  CustomerRecord,
+  DisbursementMethod,
+  EmployeeRecord,
+  FdProductRecord,
+  FixedDepositRecord,
+  GoldLoanRecord,
+  LedgerCategory,
+  LedgerEntryRecord,
+  LoanDisbursementRecord,
+  NotificationAudience,
+  NotificationCategory,
+  NotificationChannel,
+  Permission,
+  SharePurchaseRecord,
+} from "@/types";
+import { apiRequest } from "./api";
+
+export interface BackendMember {
+  id: number;
+  member_id: string;
+  mobile: string;
+  full_name: string | null;
+  email: string | null;
+  address: string | null;
+  branch: string | null;
+  aadhar_url: string | null;
+  pan_url: string | null;
+  kyc_status: "pending" | "verified" | "rejected";
+  kyc_rejection_reason: string | null;
+  is_active: boolean;
+  membership_since: string | null;
+  created_at: string;
+  fixed_deposits?: BackendFixedDeposit[];
+  share_purchases?: BackendSharePurchase[];
+  gold_loans?: BackendGoldLoan[];
+  summary?: {
+    total_fds: number;
+    active_fds: number;
+    total_active_fd_principal: number;
+    total_shares: number;
+    current_share_price: number;
+    total_shareholding_value: number;
+    total_gold_loans: number;
+    active_gold_loans: number;
+    total_gold_loan_outstanding: number;
+  };
+}
+
+export interface BackendFdProduct {
+  id: number;
+  name: string;
+  tenure_months: number;
+  interest_rate: number | string;
+  min_amount: number | string;
+  max_amount: number | string | null;
+  payout_type: "maturity" | "monthly" | "both";
+  premature_payout_percent: number | string;
+  premature_penalty_percent: number | string;
+  is_active: boolean;
+}
+
+export interface BackendFixedDeposit {
+  id: number;
+  fd_number: string;
+  member_id: number;
+  fd_product_id: number;
+  product_name?: string;
+  principal_amount: number;
+  tenure_months: number;
+  interest_rate: number;
+  payout_type: string;
+  expected_interest: number;
+  maturity_amount: number;
+  start_date: string;
+  maturity_date: string;
+  status: "active" | "premature_closed" | "matured_closed";
+  member?: {
+    id: number;
+    member_id: string;
+    full_name: string | null;
+    mobile: string;
+  };
+}
+
+export interface BackendShareConfig {
+  id: number;
+  price_per_share: number;
+  min_shares: number;
+  max_shares: number;
+  updated_at?: string;
+}
+
+export interface BackendSharePurchase {
+  id: number;
+  member_id: number;
+  folio_number: string;
+  certificate_no: string;
+  quantity: number;
+  price_per_share: number | string;
+  total_amount: number | string;
+  payment_mode: string;
+  total_shares_after: number;
+  created_at: string;
+  member?: {
+    id: number;
+    member_id: string;
+    full_name: string | null;
+  };
+}
+
+export interface BackendGoldLoanConfig {
+  id: number;
+  base_weight_grams: number;
+  base_price: number;
+  rate_per_gram: number;
+  rates_by_purity: {
+    "24K": number;
+    "22K": number;
+    "20K": number;
+    "18K": number;
+  };
+  max_ltv_ratio: number;
+  base_monthly_rate: number;
+  overdue_monthly_rate: number;
+  overdue_days_threshold: number;
+  min_principal_payment: number;
+  processing_fee_percent: number;
+  updated_at?: string;
+}
+
+export interface BackendGoldLoanPayment {
+  id: number;
+  receipt_id: string;
+  total_paid: number;
+  interest_paid: number;
+  principal_paid: number;
+  remaining_principal: number;
+  applied_monthly_rate: number;
+  next_monthly_interest: number;
+  payment_mode: string;
+  created_at: string;
+}
+
+export interface BackendGoldLoan {
+  id: number;
+  loan_number: string;
+  member_id: number;
+  ornament_type: string;
+  purity: "24K" | "22K" | "20K" | "18K";
+  weight_grams: number;
+  rate_per_gram: number;
+  market_value: number;
+  max_eligible_amount: number;
+  loan_amount: number;
+  outstanding_amount: number;
+  scheme_name: string;
+  base_monthly_rate: number;
+  overdue_monthly_rate: number;
+  overdue_days_threshold: number;
+  processing_fee: number;
+  monthly_interest_due: number;
+  branch: string | null;
+  status: "pending" | "active" | "rejected" | "closed";
+  review_remarks?: string | null;
+  created_at: string;
+  last_payment_date: string | null;
+  payments?: BackendGoldLoanPayment[];
+  member?: {
+    id: number;
+    member_id: string;
+    full_name: string | null;
+    mobile: string;
+  };
+}
+
+export interface BackendEmployee {
+  id: number;
+  name: string;
+  email: string;
+  phone: string | null;
+  role: string;
+  branch: string;
+  shift: string | null;
+  metadata?: {
+    department?: string;
+    designation?: string;
+    employmentType?: "Full-Time" | "Contract";
+    dateOfJoining?: string;
+    privileges?: string[];
+  };
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface BackendDisbursementItem {
+  id: number;
+  gold_loan_id: number;
+  loan_number: string;
+  member_id: string;
+  member_db_id: number;
+  member_name: string;
+  phone: string;
+  scheme_name: string;
+  branch: string | null;
+  sanctioned_amount: number;
+  processing_fee: number;
+  net_disbursement_amount: number;
+  approved_date: string;
+  approved_by_role: string;
+  status: "pending_disbursement" | "disbursed";
+  disbursement: {
+    id: number;
+    paid_to_name: string;
+    disbursed_amount: number;
+    payment_mode: string;
+    transaction_id: string;
+    remarks: string | null;
+    recorded_by_id: number;
+    recorded_by_role: string;
+    recorded_by_name: string | null;
+    disbursed_at: string;
+  } | null;
+}
+
+export interface BackendLedgerEntry {
+  id: number;
+  voucher_no: string;
+  entry_date: string;
+  ledger_category: LedgerCategory;
+  account_head: string;
+  sub_ledger: string;
+  particulars: string;
+  type: "Credit" | "Debit";
+  amount: number;
+  branch: string;
+  reference_type?: string | null;
+  reference_id?: number | null;
+}
+
+export interface BackendLedgerResponse {
+  entries: BackendLedgerEntry[];
+  summary: {
+    count: number;
+    total_credit: number;
+    total_debit: number;
+    net_balance: number;
+  };
+}
+
+export interface BackendPortfolioPoint {
+  month: string;
+  fdLakhs: number;
+  goldLoanLakhs: number;
+  sharesLakhs: number;
+}
+
+export interface BackendAnalyticsOverview {
+  timeframe: "weekly" | "3m" | "6m";
+  trunc_unit: "week" | "month";
+  stats: {
+    totalMembers: number;
+    activeMembers: number;
+    pendingKyc: number;
+    fdCorpus: number;
+    goldLoanBook: number;
+    shareCapital: number;
+    activeFds: number;
+    activeGoldLoans: number;
+    overdueGoldLoans: number;
+    pendingReviewGoldLoans: number;
+  };
+  portfolioChart: BackendPortfolioPoint[];
+}
+
+export interface BackendTrendPoint {
+  label: string;
+  primary: number;
+  secondary?: number;
+}
+
+export interface BackendAnalyticsTrends {
+  module: "customers" | "deposits" | "shares" | "gold_loans" | "ledger";
+  weekly: BackendTrendPoint[];
+  monthly: BackendTrendPoint[];
+}
+
+export interface BackendReportTileSummary {
+  id: "kyc" | "shares" | "fd" | "gold" | "ledger";
+  title: string;
+  subtitle: string;
+  iconBg: string;
+  recordCount: number;
+  highlightLabel: string;
+  highlightValue: string;
+}
+
+export interface BackendReportResponse {
+  type: "kyc" | "shares" | "fd" | "gold" | "ledger";
+  count: number;
+  rows: Array<Record<string, unknown>>;
+}
+
+export interface BackendNotification {
+  id: number;
+  title: string;
+  message: string;
+  category: NotificationCategory;
+  audience: NotificationAudience;
+  channels: NotificationChannel[];
+  linked_product_name: string | null;
+  status: "Live" | "Draft" | "Archived";
+  published_at: string | null;
+  published_by: string;
+  created_at: string;
+}
+
+export function mapBackendNotification(n: BackendNotification): CustomerNotificationRecord {
+  return {
+    id: String(n.id),
+    title: n.title,
+    message: n.message,
+    category: n.category,
+    audience: n.audience,
+    channels: Array.isArray(n.channels) ? n.channels : ["App Push"],
+    linkedProductName: n.linked_product_name || undefined,
+    status: n.status,
+    publishedAt: n.published_at
+      ? new Date(n.published_at).toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : n.status === "Draft"
+      ? "Draft"
+      : "—",
+    publishedBy: n.published_by || "Society Admin",
+  };
+}
+
+export function mapBackendLedgerEntry(e: BackendLedgerEntry): LedgerEntryRecord {
+  return {
+    id: String(e.id),
+    voucherNo: e.voucher_no,
+    date: String(e.entry_date).slice(0, 10),
+    ledgerCategory: e.ledger_category,
+    accountHead: e.account_head,
+    subLedger: e.sub_ledger || "-",
+    particulars: e.particulars,
+    type: e.type,
+    amount: Number(e.amount),
+    branch: e.branch || "Tarka Main Office",
+  };
+}
+
+export function mapBackendDisbursement(item: BackendDisbursementItem): LoanDisbursementRecord {
+  const disb = item.disbursement;
+  const approvedBy =
+    item.approved_by_role === "director"
+      ? "Chairman / Director"
+      : item.approved_by_role === "manager"
+      ? "Society Manager"
+      : item.approved_by_role || "Society Manager";
+
+  return {
+    id: String(item.gold_loan_id || item.id),
+    loanNo: item.loan_number,
+    memberId: item.member_id,
+    memberName: item.member_name,
+    phone: item.phone || "—",
+    schemeName: item.scheme_name,
+    sanctionedAmount: Number(item.sanctioned_amount),
+    processingFee: Number(item.processing_fee || 0),
+    netDisbursementAmount: Number(item.net_disbursement_amount),
+    approvedDate: String(item.approved_date).slice(0, 10),
+    approvedBy,
+    status: item.status === "disbursed" ? "Disbursed" : "Pending Disbursement",
+    paidToName: disb?.paid_to_name,
+    disbursedAmount: disb ? Number(disb.disbursed_amount) : undefined,
+    payoutMethod: disb?.payment_mode as DisbursementMethod | undefined,
+    utrReference: disb?.transaction_id,
+    remarks: disb?.remarks || undefined,
+    disbursedAt: disb?.disbursed_at
+      ? new Date(disb.disbursed_at).toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : undefined,
+    disbursedBy: disb?.recorded_by_name || disb?.recorded_by_role || undefined,
+  };
+}
+
+export interface BackendRbacRole {
+  id: number;
+  slug: string;
+  label: string;
+  description: string;
+  badge_color: "primary" | "info" | "success" | "warning" | "neutral";
+  default_home: string;
+  is_system: boolean;
+  is_active: boolean;
+  permissions: Permission[];
+}
+
+export function mapBackendRbacRole(r: BackendRbacRole): RoleDefinition {
+  return {
+    id: mapBackendRoleToFrontend(r.slug),
+    label: r.label,
+    description: r.description || "",
+    defaultHome: r.default_home || "/dashboard",
+    badgeColor: r.badge_color || "success",
+    permissions: Array.isArray(r.permissions) ? r.permissions : [],
+    isSystem: Boolean(r.is_system),
+  };
+}
+
+export function mapBackendRoleToFrontend(backendRole: string): ActiveRole {
+  const normalized = backendRole.trim().toLowerCase();
+  if (normalized === "director") return "admin";
+  if (normalized === "manager") return "branch_manager";
+  if (normalized === "cashier") return "cashier";
+  return normalized;
+}
+
+export function mapFrontendRoleToBackend(frontendRole: ActiveRole): string {
+  if (frontendRole === "admin") return "director";
+  if (frontendRole === "branch_manager") return "manager";
+  return frontendRole;
+}
+
+export function mapDirectorToAuthUser(director: {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+}): AuthUser {
+  return {
+    id: String(director.id),
+    employeeId: `TARKA-DIR-${String(director.id).padStart(3, "0")}`,
+    fullName: director.name,
+    email: director.email,
+    role: mapBackendRoleToFrontend(director.role),
+    designation: "Chairman / Director",
+    branchName: "Tarka Main Office",
+  };
+}
+
+export function mapEmployeeToAuthUser(employee: BackendEmployee): AuthUser {
+  const mappedRole = mapBackendRoleToFrontend(employee.role);
+  return {
+    id: String(employee.id),
+    employeeId: `TARKA-EMP-${String(employee.id).padStart(3, "0")}`,
+    fullName: employee.name,
+    email: employee.email,
+    role: mappedRole,
+    designation:
+      employee.metadata?.designation ||
+      (mappedRole === "branch_manager" ? "Society Manager" : mappedRole === "cashier" ? "Cashier / Teller" : employee.role),
+    branchName: employee.branch || "Tarka Main Office",
+  };
+}
+
+export function mapMemberToCustomer(m: BackendMember): CustomerRecord {
+  const kycMap: Record<BackendMember["kyc_status"], CustomerRecord["kycStatus"]> = {
+    verified: "Verified",
+    pending: "Pending",
+    rejected: "Rejected",
+  };
+  return {
+    id: String(m.id),
+    memberId: m.member_id,
+    fullName: m.full_name || `Member ${m.member_id}`,
+    phone: m.mobile,
+    email: m.email || "—",
+    branch: m.branch || "Tarka Main Office",
+    kycStatus: kycMap[m.kyc_status] || "Pending",
+    aadhaarMasked: m.aadhar_url ? "Uploaded (S3)" : "Not Uploaded",
+    panMasked: m.pan_url ? "Uploaded (S3)" : "Not Uploaded",
+    accountStatus: m.is_active ? "Active" : "Inactive",
+    sharesCount: m.summary?.total_shares ?? (m.share_purchases?.reduce((s, p) => s + Number(p.quantity), 0) || 0),
+    fdCount: m.summary?.total_fds ?? (m.fixed_deposits?.length || 0),
+    goldLoanCount: m.summary?.total_gold_loans ?? (m.gold_loans?.length || 0),
+    joinedAt: (m.membership_since || m.created_at || new Date().toISOString()).slice(0, 10),
+    address: m.address || "—",
+  };
+}
+
+export function mapBackendFdProduct(p: BackendFdProduct): FdProductRecord {
+  const payoutMap: Record<BackendFdProduct["payout_type"], FdProductRecord["payoutMode"]> = {
+    maturity: "At Maturity",
+    monthly: "Monthly",
+    both: "All Modes",
+  };
+  return {
+    id: String(p.id),
+    code: `FD-${String(p.id).padStart(3, "0")}`,
+    name: p.name,
+    interestRatePA: Number(p.interest_rate),
+    minAmount: Number(p.min_amount),
+    maxAmount: p.max_amount !== null ? Number(p.max_amount) : 2500000,
+    minTenureMonths: p.tenure_months,
+    maxTenureMonths: p.tenure_months,
+    payoutMode: payoutMap[p.payout_type] || "All Modes",
+    status: p.is_active ? "Active" : "Inactive",
+  };
+}
+
+export function mapBackendFd(fd: BackendFixedDeposit): FixedDepositRecord {
+  const statusMap: Record<BackendFixedDeposit["status"], FixedDepositRecord["status"]> = {
+    active: "Active",
+    matured_closed: "Matured",
+    premature_closed: "Premature Closed",
+  };
+  return {
+    id: String(fd.id),
+    fdNumber: fd.fd_number,
+    memberId: fd.member?.member_id || String(fd.member_id),
+    memberName: fd.member?.full_name || `Member #${fd.member_id}`,
+    principal: Number(fd.principal_amount),
+    interestRatePA: Number(fd.interest_rate),
+    tenureMonths: fd.tenure_months,
+    maturityAmount: Number(fd.maturity_amount),
+    startDate: String(fd.start_date).slice(0, 10),
+    maturityDate: String(fd.maturity_date).slice(0, 10),
+    status: statusMap[fd.status] || "Active",
+  };
+}
+
+export function mapBackendSharePurchase(s: BackendSharePurchase): SharePurchaseRecord {
+  const modeLower = (s.payment_mode || "").toLowerCase();
+  const paymentMode: SharePurchaseRecord["paymentMode"] = modeLower.includes("cash")
+    ? "Cash"
+    : modeLower.includes("bank") || modeLower.includes("neft")
+    ? "Bank Transfer"
+    : "UPI";
+  return {
+    id: String(s.id),
+    certificateNo: s.certificate_no,
+    memberId: s.member?.member_id || String(s.member_id),
+    memberName: s.member?.full_name || `Member #${s.member_id}`,
+    shares: Number(s.quantity),
+    faceValue: Number(s.price_per_share),
+    totalAmount: Number(s.total_amount),
+    purchaseDate: String(s.created_at).slice(0, 10),
+    paymentMode,
+    status: "Allotted",
+  };
+}
+
+export function mapBackendGoldLoan(g: BackendGoldLoan): GoldLoanRecord {
+  const statusMap: Record<BackendGoldLoan["status"], GoldLoanRecord["status"]> = {
+    active: "Active",
+    pending: "Pending Review",
+    rejected: "Closed",
+    closed: "Closed",
+  };
+  const purity: GoldLoanRecord["purity"] =
+    g.purity === "24K" || g.purity === "18K" ? g.purity : "22K";
+  const baseDate = new Date(g.last_payment_date || g.created_at || Date.now());
+  baseDate.setMonth(baseDate.getMonth() + 1);
+
+  return {
+    id: String(g.id),
+    loanNo: g.loan_number,
+    memberId: g.member?.member_id || String(g.member_id),
+    memberName: g.member?.full_name || `Member #${g.member_id}`,
+    phone: g.member?.mobile || "—",
+    ornamentSummary: g.ornament_type,
+    grossWeightGrams: Number(g.weight_grams),
+    purity,
+    sanctionedAmount: Number(g.loan_amount),
+    outstandingPrincipal: Number(g.outstanding_amount),
+    interestRatePA: Number((Number(g.base_monthly_rate) * 12).toFixed(2)),
+    monthlyInterestDue: Number(g.monthly_interest_due),
+    minPrincipalRule: 500,
+    nextDueDate: baseDate.toISOString().slice(0, 10),
+    status: statusMap[g.status] || "Pending Review",
+  };
+}
+
+export function mapBackendEmployee(emp: BackendEmployee): EmployeeRecord {
+  return {
+    id: String(emp.id),
+    employeeId: `TARKA-EMP-${String(emp.id).padStart(3, "0")}`,
+    fullName: emp.name,
+    email: emp.email,
+    phone: emp.phone || "—",
+    role: mapBackendRoleToFrontend(emp.role),
+    department: emp.metadata?.department || "Society Operations",
+    designation: emp.metadata?.designation || emp.role,
+    branch: emp.branch || "Tarka Main Office",
+    employmentType: emp.metadata?.employmentType || "Full-Time",
+    dateOfJoining: emp.metadata?.dateOfJoining || String(emp.created_at).slice(0, 10),
+    status: emp.is_active ? "Active" : "On Leave",
+    privileges: emp.metadata?.privileges || [],
+  };
+}
+
+export const tarkaApi = {
+  // Auth
+  loginDirector: (email: string, password: string) =>
+    apiRequest<{ token: string; director: { id: number; name: string; email: string; role: string } }>(
+      "/director/login",
+      { method: "POST", body: JSON.stringify({ email, password }), auth: false }
+    ),
+
+  loginEmployee: (email: string, password: string) =>
+    apiRequest<{ token: string; employee: BackendEmployee }>(
+      "/employee/login",
+      { method: "POST", body: JSON.stringify({ email, password }), auth: false }
+    ),
+
+  getDirectorProfile: () =>
+    apiRequest<{ id: number; name: string; email: string; role: string }>("/director/profile"),
+
+  getEmployeeProfile: () => apiRequest<BackendEmployee>("/employee/profile"),
+
+  // Members & KYC
+  getMembers: () => apiRequest<BackendMember[]>("/director/members"),
+  getMemberById: (id: string) => apiRequest<BackendMember>(`/director/members/${id}`),
+  createMember: (formData: FormData) =>
+    apiRequest<BackendMember>("/director/members", {
+      method: "POST",
+      body: formData,
+    }),
+  updateMember: (
+    id: string,
+    body: Partial<{
+      full_name: string;
+      mobile: string;
+      email: string | null;
+      address: string | null;
+      branch: string;
+      is_active: boolean;
+    }>
+  ) =>
+    apiRequest<BackendMember>(`/director/members/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  uploadMemberDocuments: (id: string, formData: FormData) =>
+    apiRequest<BackendMember>(`/director/members/${encodeURIComponent(id)}/documents`, {
+      method: "POST",
+      body: formData,
+    }),
+  updateMemberKyc: (id: string, status: "pending" | "verified" | "rejected", rejection_reason?: string) =>
+    apiRequest<BackendMember>(`/director/members/${id}/kyc`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, rejection_reason }),
+    }),
+
+  // FD Products & FDs
+  getFdProducts: () => apiRequest<BackendFdProduct[]>("/director/fd-products"),
+  createFdProduct: (body: {
+    name: string;
+    tenure_months: number;
+    interest_rate: number;
+    min_amount: number;
+    max_amount: number | null;
+    payout_type: "maturity" | "monthly" | "both";
+  }) =>
+    apiRequest<BackendFdProduct>("/director/fd-products", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateFdProduct: (id: string, body: Partial<BackendFdProduct>) =>
+    apiRequest<BackendFdProduct>(`/director/fd-products/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  getFixedDeposits: () => apiRequest<BackendFixedDeposit[]>("/director/fixed-deposits"),
+  openFixedDeposit: (body: {
+    member_id: string | number;
+    fd_product_id: number;
+    principal_amount: number;
+    payout_type: "maturity" | "monthly";
+    nominee_name?: string;
+  }) =>
+    apiRequest<BackendFixedDeposit>("/director/fixed-deposits", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  closeFixedDeposit: (id: string) =>
+    apiRequest<
+      BackendFixedDeposit & {
+        closure_receipt?: {
+          is_premature: boolean;
+          accrued_interest: number;
+          payable_interest: number;
+          penalty_amount: number;
+          final_payout_amount: number;
+        };
+      }
+    >(`/director/fixed-deposits/${encodeURIComponent(id)}/close`, {
+      method: "POST",
+    }),
+
+  // Shares
+  getShareConfig: () => apiRequest<BackendShareConfig>("/director/share-config"),
+  updateShareConfig: (price_per_share: number) =>
+    apiRequest<BackendShareConfig>("/director/share-config", {
+      method: "PUT",
+      body: JSON.stringify({ price_per_share }),
+    }),
+  getSharePurchases: () => apiRequest<BackendSharePurchase[]>("/director/shares"),
+  purchaseShares: (body: {
+    member_id: string | number;
+    quantity: number;
+    payment_mode: string;
+  }) =>
+    apiRequest<BackendSharePurchase>("/director/shares/purchase", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // Gold Loans & Config
+  getGoldLoanConfig: () => apiRequest<BackendGoldLoanConfig>("/director/gold-loan-config"),
+  updateGoldLoanConfig: (body: { base_weight_grams: number; base_price: number }) =>
+    apiRequest<BackendGoldLoanConfig>("/director/gold-loan-config", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  getGoldLoans: () => apiRequest<BackendGoldLoan[]>("/director/gold-loans"),
+  applyGoldLoan: (body: {
+    member_id: string | number;
+    ornament_type: string;
+    purity: "24K" | "22K" | "20K" | "18K";
+    weight_grams: number;
+    requested_amount: number;
+    branch?: string;
+  }) =>
+    apiRequest<BackendGoldLoan>("/director/gold-loans", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getGoldLoanById: (id: string) => apiRequest<BackendGoldLoan>(`/director/gold-loans/${id}`),
+  reviewGoldLoan: (id: string, status: "active" | "rejected", remarks?: string) =>
+    apiRequest<BackendGoldLoan>(`/director/gold-loans/${id}/review`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, remarks }),
+    }),
+  payGoldLoan: (id: string, body: { amount: number; payment_mode: string }) =>
+    apiRequest<{ payment: BackendGoldLoanPayment; loan: BackendGoldLoan }>(
+      `/director/gold-loans/${encodeURIComponent(id)}/pay`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
+
+  // Employees
+  getEmployees: () => apiRequest<BackendEmployee[]>("/employee"),
+  createEmployee: (body: {
+    name: string;
+    email: string;
+    phone?: string;
+    password: string;
+    role: string;
+    branch: string;
+    shift?: string;
+    metadata?: Record<string, unknown>;
+  }) =>
+    apiRequest<BackendEmployee>("/employee/create", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateEmployee: (
+    id: string,
+    body: Partial<{
+      name: string;
+      phone: string | null;
+      role: string;
+      branch: string;
+      shift: string | null;
+      metadata: Record<string, unknown>;
+      is_active: boolean;
+    }>
+  ) =>
+    apiRequest<BackendEmployee>(`/employee/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deactivateEmployee: (id: string) =>
+    apiRequest<BackendEmployee>(`/employee/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  // RBAC
+  getRbacRoles: () => apiRequest<BackendRbacRole[]>("/rbac/roles"),
+  createRbacRole: (body: {
+    label: string;
+    description?: string;
+    badge_color?: string;
+    permissions: Permission[];
+  }) =>
+    apiRequest<BackendRbacRole>("/rbac/roles", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateRbacRolePermissions: (slug: string, permissions: Permission[]) =>
+    apiRequest<BackendRbacRole>(`/rbac/roles/${encodeURIComponent(slug)}/permissions`, {
+      method: "PUT",
+      body: JSON.stringify({ permissions }),
+    }),
+  deleteRbacRole: (slug: string) =>
+    apiRequest<{ slug: string }>(`/rbac/roles/${encodeURIComponent(slug)}`, {
+      method: "DELETE",
+    }),
+
+  // Disbursements (recording)
+  getDisbursements: (status?: "pending" | "disbursed") =>
+    apiRequest<BackendDisbursementItem[]>(
+      status ? `/director/disbursements?status=${encodeURIComponent(status)}` : "/director/disbursements"
+    ),
+  recordDisbursement: (
+    loanId: string,
+    body: {
+      paid_to_name: string;
+      disbursed_amount: number;
+      payment_mode: string;
+      transaction_id: string;
+      remarks?: string;
+    }
+  ) =>
+    apiRequest<BackendDisbursementItem>(`/director/disbursements/${encodeURIComponent(loanId)}/record`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // Ledger
+  getLedger: (params?: {
+    category?: string;
+    from_date?: string;
+    to_date?: string;
+    type?: string;
+    branch?: string;
+    search?: string;
+    sub_ledger?: string;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v) sp.set(k, v);
+      });
+    }
+    const qs = sp.toString();
+    return apiRequest<BackendLedgerResponse>(qs ? `/ledger?${qs}` : "/ledger");
+  },
+  createLedgerEntry: (body: {
+    entry_date?: string;
+    ledger_category: LedgerCategory;
+    account_head: string;
+    sub_ledger?: string;
+    particulars: string;
+    type: "Credit" | "Debit";
+    amount: number;
+    branch?: string;
+  }) =>
+    apiRequest<BackendLedgerEntry>("/ledger", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // Analytics & Reports
+  getAnalyticsOverview: (timeframe: "weekly" | "3m" | "6m" = "6m") =>
+    apiRequest<BackendAnalyticsOverview>(`/director/analytics/overview?timeframe=${timeframe}`),
+  getAnalyticsTrends: (module: "customers" | "deposits" | "shares" | "gold_loans" | "ledger") =>
+    apiRequest<BackendAnalyticsTrends>(`/director/analytics/trends?module=${module}`),
+  getReportsSummary: () => apiRequest<BackendReportTileSummary[]>("/director/reports/summary"),
+  getReportByType: (
+    type: "kyc" | "shares" | "fd" | "gold" | "ledger",
+    params?: { from_date?: string; to_date?: string; branch?: string; status?: string }
+  ) => {
+    const sp = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v) sp.set(k, v);
+      });
+    }
+    const qs = sp.toString();
+    return apiRequest<BackendReportResponse>(
+      qs ? `/director/reports/${type}?${qs}` : `/director/reports/${type}`
+    );
+  },
+
+  // Customer Notifications
+  getNotifications: () => apiRequest<BackendNotification[]>("/director/notifications"),
+  createNotification: (body: {
+    title: string;
+    message: string;
+    category: NotificationCategory;
+    audience: NotificationAudience;
+    channels: NotificationChannel[];
+    linked_product_name?: string;
+    status: "Live" | "Draft" | "Archived";
+  }) =>
+    apiRequest<BackendNotification>("/director/notifications", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateNotification: (
+    id: string,
+    body: Partial<{
+      status: "Live" | "Draft" | "Archived";
+      title: string;
+      message: string;
+      category: NotificationCategory;
+      audience: NotificationAudience;
+      channels: NotificationChannel[];
+    }>
+  ) =>
+    apiRequest<BackendNotification>(`/director/notifications/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteNotification: (id: string) =>
+    apiRequest<null>(`/director/notifications/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+};

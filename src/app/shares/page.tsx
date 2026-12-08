@@ -16,38 +16,79 @@ import {
   useToast,
   type TableColumn,
 } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { MOCK_CUSTOMERS, MOCK_SHARES, TREND_SHARES } from "@/lib/mockData";
 import { exportShareCertificatePdf } from "@/lib/reportExport";
+import {
+  mapBackendSharePurchase,
+  mapMemberToCustomer,
+  tarkaApi,
+  type BackendTrendPoint,
+} from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { SharePurchaseRecord } from "@/types";
+import type { CustomerRecord, SharePurchaseRecord } from "@/types";
 
-const FACE_VALUE_STORAGE_KEY = "tarka_share_face_value";
 const FACE_VALUE_PRESETS = [50, 100, 250, 500, 1000];
 
 export default function SharesPage() {
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
   const { t } = useLanguage();
-  const [rows, setRows] = useState<SharePurchaseRecord[]>(MOCK_SHARES);
+  const [rows, setRows] = useState<SharePurchaseRecord[]>([]);
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [trendData, setTrendData] = useState<{ weekly: BackendTrendPoint[]; monthly: BackendTrendPoint[] }>({
+    weekly: [],
+    monthly: [],
+  });
   const [defaultFaceValue, setDefaultFaceValue] = useState<number>(100);
 
   const [isPurchaseOpen, setIsPurchaseOpen] = useState(false);
+  const [isPurchasing, setIsPurchasing] = useState(false);
   const [isEditFaceOpen, setIsEditFaceOpen] = useState(false);
   const [faceValueDraft, setFaceValueDraft] = useState<string>("100");
   const [previewCert, setPreviewCert] = useState<SharePurchaseRecord | null>(null);
 
-  const [memberId, setMemberId] = useState(MOCK_CUSTOMERS[0].memberId);
+  const [memberId, setMemberId] = useState("");
   const [shareQty, setShareQty] = useState("10");
   const [paymentMode, setPaymentMode] = useState<SharePurchaseRecord["paymentMode"]>("Cash");
 
   useEffect(() => {
-    const saved = localStorage.getItem(FACE_VALUE_STORAGE_KEY);
-    const parsed = Number(saved);
-    if (saved && Number.isFinite(parsed) && parsed > 0) {
-      setDefaultFaceValue(parsed);
-      setFaceValueDraft(String(parsed));
-    }
-  }, []);
+    if (!isBackendSession) return;
+    let cancelled = false;
+    Promise.all([
+      tarkaApi.getSharePurchases(),
+      tarkaApi.getShareConfig(),
+      tarkaApi.getMembers().catch(() => null),
+      tarkaApi.getAnalyticsTrends("shares").catch(() => null),
+    ])
+      .then(([purchases, config, memberRows, trends]) => {
+        if (cancelled) return;
+        setRows(purchases.map(mapBackendSharePurchase));
+        if (config?.price_per_share) {
+          setDefaultFaceValue(Number(config.price_per_share));
+          setFaceValueDraft(String(config.price_per_share));
+        }
+        if (memberRows && memberRows.length > 0) {
+          const mappedMembers = memberRows.map(mapMemberToCustomer);
+          setCustomers(mappedMembers);
+          setMemberId((prev) =>
+            mappedMembers.some((m) => m.memberId === prev) ? prev : mappedMembers[0].memberId
+          );
+        }
+        if (trends) setTrendData({ weekly: trends.weekly, monthly: trends.monthly });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load shares from backend",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, addToast]);
 
   const openEditFaceModal = () => {
     setFaceValueDraft(String(defaultFaceValue));
@@ -58,23 +99,74 @@ export default function SharesPage() {
     setIsPurchaseOpen(true);
   };
 
-  const handleSaveFaceValue = (e: React.FormEvent) => {
+  const handleSaveFaceValue = async (e: React.FormEvent) => {
     e.preventDefault();
     const nextVal = Number(faceValueDraft);
     if (!Number.isFinite(nextVal) || nextVal < 1) {
       addToast({ type: "error", message: "Please enter a valid share face value (minimum ₹1)" });
       return;
     }
+
+    if (isBackendSession) {
+      try {
+        const updated = await tarkaApi.updateShareConfig(nextVal);
+        setDefaultFaceValue(Number(updated.price_per_share));
+        setIsEditFaceOpen(false);
+        addToast({ type: "success", message: `Share face value updated to ${formatINR(updated.price_per_share)}` });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to update share price",
+        });
+      }
+      return;
+    }
+
     setDefaultFaceValue(nextVal);
-    localStorage.setItem(FACE_VALUE_STORAGE_KEY, String(nextVal));
     setIsEditFaceOpen(false);
     addToast({ type: "success", message: `Share face value updated to ${formatINR(nextVal)}` });
   };
 
-  const handleAddShare = (e: React.FormEvent) => {
+  const handleAddShare = async (e: React.FormEvent) => {
     e.preventDefault();
-    const customer = MOCK_CUSTOMERS.find((c) => c.memberId === memberId) || MOCK_CUSTOMERS[0];
+    if (isPurchasing) return;
     const qty = Math.max(1, Number(shareQty) || 1);
+
+    if (isBackendSession) {
+      if (!memberId) {
+        addToast({ type: "error", message: "Please select a member" });
+        return;
+      }
+      setIsPurchasing(true);
+      try {
+        const created = await tarkaApi.purchaseShares({
+          member_id: memberId,
+          quantity: qty,
+          payment_mode: paymentMode,
+        });
+        const mapped = mapBackendSharePurchase(created);
+        setRows((prev) => [mapped, ...prev]);
+        setIsPurchaseOpen(false);
+        addToast({
+          type: "success",
+          message: `Allotted ${qty} shares (${mapped.certificateNo}) to ${mapped.memberName}`,
+        });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to purchase shares",
+        });
+      } finally {
+        setIsPurchasing(false);
+      }
+      return;
+    }
+
+    const customer = customers.find((c) => c.memberId === memberId) || customers[0];
+    if (!customer) {
+      addToast({ type: "error", message: "Please select a member" });
+      return;
+    }
     const created: SharePurchaseRecord = {
       id: `shr-${Date.now()}`,
       certificateNo: `SH-2026-0${rows.length + 895}`,
@@ -195,7 +287,9 @@ export default function SharesPage() {
                 {t("shares.totalShareCapital", "Total Share Capital")}
               </p>
             </div>
-            <p className="text-2xl font-extrabold text-neutral-900">₹2.70 Cr</p>
+            <p className="text-2xl font-extrabold text-neutral-900">
+              {formatINR(rows.reduce((sum, r) => sum + r.totalAmount, 0))}
+            </p>
             <p className="text-xs text-neutral-500 mt-1">
               {t("shares.totalShareCapitalSub", "Paid-up member shares")}
             </p>
@@ -237,8 +331,8 @@ export default function SharesPage() {
         <TrendChartCard
           title="Share Capital Mobilization (₹ in Lakhs)"
           subtitle="Track share allotments and capital growth by week or month"
-          weeklyData={TREND_SHARES.weekly}
-          monthlyData={TREND_SHARES.monthly}
+          weeklyData={trendData.weekly}
+          monthlyData={trendData.monthly}
           primaryLabel="Share Capital (₹L)"
           primaryColor="#7C3AED"
           valuePrefix="₹"
@@ -312,8 +406,8 @@ export default function SharesPage() {
               <Button variant="outline" onClick={() => setIsPurchaseOpen(false)}>
                 {t("common.cancel", "Cancel")}
               </Button>
-              <Button type="submit" form="share-purchase-form">
-                Confirm Purchase
+              <Button type="submit" form="share-purchase-form" disabled={isPurchasing}>
+                {isPurchasing ? "Allotting..." : "Confirm Purchase"}
               </Button>
             </>
           }
@@ -323,7 +417,7 @@ export default function SharesPage() {
               label="Select Member"
               value={memberId}
               onChange={(e) => setMemberId(e.target.value)}
-              options={MOCK_CUSTOMERS.map((c) => ({
+              options={customers.map((c) => ({
                 label: `${c.fullName} (${c.memberId})`,
                 value: c.memberId,
               }))}

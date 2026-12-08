@@ -29,18 +29,18 @@ import {
   TrendChartCard,
   useToast,
 } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import {
   ACCOUNT_HEAD_OPTIONS,
   CATEGORY_LABEL_MAP,
   getPresetRange,
-  LEDGER_STORAGE_KEY,
   LEDGER_TILES,
   toIsoDate,
   type LedgerTileId,
 } from "@/lib/ledgerMeta";
-import { MOCK_LEDGER, TREND_LEDGER } from "@/lib/mockData";
 import { exportToCsv, exportToExcel, exportToPdf, type ExportColumn } from "@/lib/reportExport";
+import { mapBackendLedgerEntry, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type { LedgerCategory, LedgerEntryRecord } from "@/types";
 
@@ -65,12 +65,18 @@ const TILE_ICONS: Record<LedgerTileId, React.ReactNode> = {
 };
 
 export default function LedgerPage() {
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
   const { t } = useLanguage();
-  const [entries, setEntries] = useState<LedgerEntryRecord[]>(MOCK_LEDGER);
+  const [entries, setEntries] = useState<LedgerEntryRecord[]>([]);
+  const [trendData, setTrendData] = useState<{ weekly: BackendTrendPoint[]; monthly: BackendTrendPoint[] }>({
+    weekly: [],
+    monthly: [],
+  });
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [voucherOpen, setVoucherOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     ledgerCategory: "gold_loan" as LedgerCategory,
@@ -84,22 +90,32 @@ export default function LedgerPage() {
   });
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(LEDGER_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setEntries(parsed);
+    if (!isBackendSession) return;
+    let cancelled = false;
+    Promise.all([
+      tarkaApi.getLedger(),
+      tarkaApi.getAnalyticsTrends("ledger").catch(() => null),
+    ])
+      .then(([res, trends]) => {
+        if (cancelled) return;
+        setEntries(res.entries.map(mapBackendLedgerEntry));
+        if (trends) setTrendData({ weekly: trends.weekly, monthly: trends.monthly });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load ledger entries",
+          });
         }
-      }
-    } catch {
-      // ignore invalid storage
-    }
-  }, []);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, addToast]);
 
   const persistEntries = (next: LedgerEntryRecord[]) => {
     setEntries(next);
-    localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(next));
   };
 
   const applyDatePreset = (preset: "all" | "today" | "7d" | "month") => {
@@ -116,11 +132,49 @@ export default function LedgerPage() {
     }));
   };
 
-  const handleAddVoucher = (e: React.FormEvent) => {
+  const handleAddVoucher = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const numericAmount = Number(form.amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       addToast({ type: "error", message: "Please enter a valid amount greater than 0" });
+      return;
+    }
+
+    if (isBackendSession) {
+      setIsSubmitting(true);
+      try {
+        const created = await tarkaApi.createLedgerEntry({
+          entry_date: form.date || toIsoDate(new Date()),
+          ledger_category: form.ledgerCategory,
+          account_head: form.accountHead,
+          sub_ledger: form.subLedger.trim() || "-",
+          particulars: form.particulars.trim() || "Manual entry",
+          type: form.type,
+          amount: numericAmount,
+          branch: form.branch,
+        });
+        const mapped = mapBackendLedgerEntry(created);
+        setEntries((prev) => [mapped, ...prev]);
+        setVoucherOpen(false);
+        setForm((prev) => ({
+          ...prev,
+          subLedger: "",
+          particulars: "",
+          amount: "",
+        }));
+        addToast({
+          type: "success",
+          message: `Entry ${mapped.voucherNo} saved in ${CATEGORY_LABEL_MAP[mapped.ledgerCategory]}`,
+        });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to post ledger voucher",
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
@@ -442,8 +496,8 @@ export default function LedgerPage() {
         <TrendChartCard
           title="Monthly Money In vs Money Out (₹ in Lakhs)"
           subtitle="Track overall inflows and payouts over time"
-          weeklyData={TREND_LEDGER.weekly}
-          monthlyData={TREND_LEDGER.monthly}
+          weeklyData={trendData.weekly}
+          monthlyData={trendData.monthly}
           primaryLabel="Money In (₹L)"
           secondaryLabel="Money Out (₹L)"
           primaryColor="#0B8A3E"

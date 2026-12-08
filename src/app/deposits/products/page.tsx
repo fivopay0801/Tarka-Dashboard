@@ -17,16 +17,16 @@ import {
   useToast,
   type TableColumn,
 } from "@/components/ui";
-import { MOCK_FD_PRODUCTS } from "@/lib/mockData";
+import { useAuth } from "@/context/AuthContext";
+import { mapBackendFdProduct, tarkaApi } from "@/services/tarkaApi";
 import { formatINR } from "@/lib/utils";
 import type { FdProductRecord } from "@/types";
 
-const FD_PRODUCTS_STORAGE_KEY = "tarka_fd_products";
-
 export default function FdProductsPage() {
   const router = useRouter();
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
-  const [products, setProducts] = useState<FdProductRecord[]>(MOCK_FD_PRODUCTS);
+  const [products, setProducts] = useState<FdProductRecord[]>([]);
   const [search, setSearch] = useState("");
   const [isAddOpen, setIsAddOpen] = useState(false);
 
@@ -43,25 +43,31 @@ export default function FdProductsPage() {
   });
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(FD_PRODUCTS_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setProducts(parsed);
+    if (!isBackendSession) return;
+    let cancelled = false;
+    tarkaApi
+      .getFdProducts()
+      .then((rows) => {
+        if (!cancelled) setProducts(rows.map(mapBackendFdProduct));
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load FD products",
+          });
         }
-      }
-    } catch {
-      // ignore invalid storage
-    }
-  }, []);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, addToast]);
 
   const persistProducts = (next: FdProductRecord[]) => {
     setProducts(next);
-    localStorage.setItem(FD_PRODUCTS_STORAGE_KEY, JSON.stringify(next));
   };
 
-  const handleCreateProduct = (e: React.FormEvent) => {
+  const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     const minAmount = Number(form.minAmount);
     const maxAmount = Number(form.maxAmount);
@@ -83,6 +89,34 @@ export default function FdProductsPage() {
     }
     if (minTenure <= 0 || maxTenure < minTenure) {
       addToast({ type: "error", message: "Max tenure must be greater than or equal to Min tenure" });
+      return;
+    }
+
+    if (isBackendSession) {
+      try {
+        const payoutType =
+          form.payoutMode === "At Maturity"
+            ? "maturity"
+            : form.payoutMode === "Monthly"
+            ? "monthly"
+            : "both";
+        const created = await tarkaApi.createFdProduct({
+          name: form.name.trim(),
+          tenure_months: maxTenure,
+          interest_rate: rate,
+          min_amount: minAmount,
+          max_amount: maxAmount,
+          payout_type: payoutType,
+        });
+        setProducts((prev) => [mapBackendFdProduct(created), ...prev]);
+        setIsAddOpen(false);
+        addToast({ type: "success", message: `FD Product "${created.name}" created in backend` });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to create FD product",
+        });
+      }
       return;
     }
 

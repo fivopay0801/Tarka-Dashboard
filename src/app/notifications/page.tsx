@@ -33,25 +33,18 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import {
-  LIVE_GOLD_RATE_MOCK,
-  MOCK_CUSTOMER_NOTIFICATIONS,
-  MOCK_FD_PRODUCTS,
-  MOCK_GOLD_LOAN_PRODUCTS,
-} from "@/lib/mockData";
+  mapBackendFdProduct,
+  mapBackendNotification,
+  tarkaApi,
+} from "@/services/tarkaApi";
 import { formatINR } from "@/lib/utils";
 import type {
   CustomerNotificationRecord,
   FdProductRecord,
-  GoldLoanProductRecord,
   NotificationAudience,
   NotificationCategory,
   NotificationChannel,
 } from "@/types";
-
-const NOTIFICATIONS_STORAGE_KEY = "tarka_customer_notifications_v1";
-const FD_PRODUCTS_STORAGE_KEY = "tarka_fd_products";
-const GOLD_LOAN_PRODUCTS_KEY = "tarka_gold_loan_products";
-const GOLD_RATE_STORAGE_KEY = "tarka_live_gold_rates";
 
 const CATEGORIES: Array<"All" | NotificationCategory> = [
   "All",
@@ -130,19 +123,25 @@ function CustomerPhonePreview({
 }
 
 export default function CustomerNotificationsPage() {
-  const { user, can } = useAuth();
+  const { user, can, isBackendSession } = useAuth();
   const { t } = useLanguage();
   const { addToast } = useToast();
 
-  const [notifications, setNotifications] = useState<CustomerNotificationRecord[]>(MOCK_CUSTOMER_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<CustomerNotificationRecord[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<"All" | NotificationCategory>("All");
   const [search, setSearch] = useState("");
   const [isComposeOpen, setIsComposeOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [previewItem, setPreviewItem] = useState<CustomerNotificationRecord | null>(null);
 
-  const [fdProducts, setFdProducts] = useState<FdProductRecord[]>(MOCK_FD_PRODUCTS);
-  const [goldProducts, setGoldProducts] = useState<GoldLoanProductRecord[]>(MOCK_GOLD_LOAN_PRODUCTS);
-  const [goldRates, setGoldRates] = useState(LIVE_GOLD_RATE_MOCK);
+  const [fdProducts, setFdProducts] = useState<FdProductRecord[]>([]);
+  const [goldRates, setGoldRates] = useState({
+    rate24KPerGram: 0,
+    rate22KPerGram: 0,
+    rate18KPerGram: 0,
+    updatedAt: "—",
+    source: "Tarka Backend Config",
+  });
 
   const [form, setForm] = useState({
     title: "",
@@ -155,38 +154,44 @@ export default function CustomerNotificationsPage() {
   });
 
   useEffect(() => {
-    try {
-      const savedNotifs = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
-      if (savedNotifs) {
-        const parsed = JSON.parse(savedNotifs);
-        if (Array.isArray(parsed) && parsed.length > 0) setNotifications(parsed);
-      }
-
-      const savedFd = localStorage.getItem(FD_PRODUCTS_STORAGE_KEY);
-      if (savedFd) {
-        const parsedFd = JSON.parse(savedFd);
-        if (Array.isArray(parsedFd) && parsedFd.length > 0) setFdProducts(parsedFd);
-      }
-
-      const savedGold = localStorage.getItem(GOLD_LOAN_PRODUCTS_KEY);
-      if (savedGold) {
-        const parsedGold = JSON.parse(savedGold);
-        if (Array.isArray(parsedGold) && parsedGold.length > 0) setGoldProducts(parsedGold);
-      }
-
-      const savedRates = localStorage.getItem(GOLD_RATE_STORAGE_KEY);
-      if (savedRates) {
-        const parsedRates = JSON.parse(savedRates);
-        if (parsedRates?.rate22KPerGram) setGoldRates(parsedRates);
-      }
-    } catch {
-      // fallback to defaults
-    }
-  }, []);
+    if (!isBackendSession) return;
+    let cancelled = false;
+    Promise.all([
+      tarkaApi.getNotifications(),
+      tarkaApi.getFdProducts().catch(() => null),
+      tarkaApi.getGoldLoanConfig().catch(() => null),
+    ])
+      .then(([notifRows, fdRows, goldCfg]) => {
+        if (cancelled) return;
+        setNotifications(notifRows.map(mapBackendNotification));
+        if (fdRows && fdRows.length > 0) {
+          setFdProducts(fdRows.map(mapBackendFdProduct));
+        }
+        if (goldCfg?.rates_by_purity) {
+          setGoldRates({
+            rate24KPerGram: goldCfg.rates_by_purity["24K"],
+            rate22KPerGram: goldCfg.rates_by_purity["22K"],
+            rate18KPerGram: goldCfg.rates_by_purity["18K"],
+            updatedAt: "Live Backend Config",
+            source: "Tarka Backend Config",
+          });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load notifications",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, addToast]);
 
   const persistNotifications = (next: CustomerNotificationRecord[]) => {
     setNotifications(next);
-    localStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(next));
   };
 
   const toggleChannel = (ch: NotificationChannel) => {
@@ -201,6 +206,10 @@ export default function CustomerNotificationsPage() {
   const applyQuickTemplate = (preset: "fd" | "gold" | "rate" | "notice") => {
     if (preset === "fd") {
       const fd = fdProducts.find((p) => p.status === "Active") || fdProducts[0];
+      if (!fd) {
+        addToast({ type: "info", message: "No FD product available yet for template" });
+        return;
+      }
       setForm((prev) => ({
         ...prev,
         category: "New Product",
@@ -210,14 +219,14 @@ export default function CustomerNotificationsPage() {
         message: `Dear Member, invest in ${fd.name} offering ${fd.interestRatePA}% P.A. (${fd.payoutMode} payout) for ${fd.minTenureMonths}–${fd.maxTenureMonths} months. Minimum deposit ${formatINR(fd.minAmount)}. Visit Tarka Main Office today!`,
       }));
     } else if (preset === "gold") {
-      const gl = goldProducts.find((p) => p.status === "Active") || goldProducts[0];
       setForm((prev) => ({
         ...prev,
         category: "New Product",
         audience: "All Members",
-        linkedProductName: gl.name,
-        title: `Gold Loan Scheme: ${gl.name} (${gl.interestRatePA}% P.A.)`,
-        message: `Instant gold loans available under ${gl.name} at ${gl.interestRatePA}% P.A. with up to ${gl.maxLtvPercent}% Loan-to-Value (LTV) on ${gl.allowedPurities} gold. Fast disbursement via IMPS / NEFT / RTGS!`,
+        linkedProductName: "TARKA Flexible Gold Loan",
+        title: "Gold Loan Facility: TARKA Flexible Gold Loan (2% / month)",
+        message:
+          "Instant gold loans available under TARKA Flexible Gold Loan at 2% monthly interest with up to 75% Loan-to-Value (LTV) on 24K/22K/20K/18K gold. Fast disbursement via IMPS / NEFT / RTGS!",
       }));
     } else if (preset === "rate") {
       setForm((prev) => ({
@@ -241,14 +250,54 @@ export default function CustomerNotificationsPage() {
     }
   };
 
-  const handlePublishNotification = (e: React.FormEvent) => {
+  const handlePublishNotification = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!form.title.trim() || !form.message.trim()) {
       addToast({ type: "error", message: "Please enter both notification title and message" });
       return;
     }
     if (form.channels.length === 0) {
       addToast({ type: "error", message: "Please select at least one delivery channel" });
+      return;
+    }
+
+    if (isBackendSession) {
+      setIsSubmitting(true);
+      try {
+        const created = await tarkaApi.createNotification({
+          title: form.title.trim(),
+          message: form.message.trim(),
+          category: form.category,
+          audience: form.audience,
+          channels: form.channels,
+          linked_product_name: form.linkedProductName || undefined,
+          status: form.publishNow ? "Live" : "Draft",
+        });
+        const mapped = mapBackendNotification(created);
+        setNotifications((prev) => [mapped, ...prev]);
+        setIsComposeOpen(false);
+        setForm({
+          title: "",
+          message: "",
+          category: "New Product",
+          audience: "All Members",
+          channels: ["App Push", "WhatsApp"],
+          linkedProductName: "",
+          publishNow: true,
+        });
+        addToast({
+          type: "success",
+          message: mapped.status === "Live" ? "Notification published to customers" : "Saved notification as Draft",
+        });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to publish notification",
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
@@ -290,7 +339,23 @@ export default function CustomerNotificationsPage() {
     });
   };
 
-  const handleStatusChange = (id: string, nextStatus: CustomerNotificationRecord["status"]) => {
+  const handleStatusChange = async (id: string, nextStatus: CustomerNotificationRecord["status"]) => {
+    if (isBackendSession) {
+      try {
+        const updated = await tarkaApi.updateNotification(id, { status: nextStatus });
+        const mapped = mapBackendNotification(updated);
+        setNotifications((prev) => prev.map((n) => (n.id === id ? mapped : n)));
+        setPreviewItem((prev) => (prev && prev.id === id ? mapped : prev));
+        addToast({ type: "info", message: `Notification marked as ${mapped.status}` });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to update notification",
+        });
+      }
+      return;
+    }
+
     const nowLabel = new Date().toLocaleString("en-IN", {
       day: "2-digit",
       month: "short",
@@ -317,7 +382,22 @@ export default function CustomerNotificationsPage() {
     addToast({ type: "info", message: `Notification marked as ${nextStatus}` });
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
+    if (isBackendSession) {
+      try {
+        await tarkaApi.deleteNotification(id);
+        setNotifications((prev) => prev.filter((n) => n.id !== id));
+        setPreviewItem(null);
+        addToast({ type: "info", message: "Notification removed" });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to delete notification",
+        });
+      }
+      return;
+    }
+
     persistNotifications(notifications.filter((n) => n.id !== id));
     setPreviewItem(null);
     addToast({ type: "info", message: "Notification removed" });

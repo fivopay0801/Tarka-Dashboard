@@ -28,18 +28,18 @@ import {
   useToast,
   type TableColumn,
 } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import {
   ACCOUNT_HEAD_OPTIONS,
   CATEGORY_LABEL_MAP,
   getPresetRange,
-  LEDGER_STORAGE_KEY,
   LEDGER_TILES,
   toIsoDate,
   type LedgerTileId,
 } from "@/lib/ledgerMeta";
-import { MOCK_LEDGER } from "@/lib/mockData";
 import { exportToCsv, exportToExcel, exportToPdf, type ExportColumn } from "@/lib/reportExport";
+import { mapBackendLedgerEntry, tarkaApi } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type { LedgerCategory, LedgerEntryRecord } from "@/types";
 
@@ -56,6 +56,7 @@ const EXPORT_COLS: ExportColumn[] = [
 
 export default function LedgerCategoryDetailPage() {
   const params = useParams<{ category: string }>();
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
   const { t } = useLanguage();
 
@@ -64,12 +65,13 @@ export default function LedgerCategoryDetailPage() {
   const tileMeta = LEDGER_TILES.find((tile) => tile.id === tileId) || LEDGER_TILES[0];
   const defaultVoucherCategory: LedgerCategory = tileId === "all" ? "gold_loan" : tileId;
 
-  const [entries, setEntries] = useState<LedgerEntryRecord[]>(MOCK_LEDGER);
+  const [entries, setEntries] = useState<LedgerEntryRecord[]>([]);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [entryTypeFilter, setEntryTypeFilter] = useState<"all" | "Credit" | "Debit">("all");
   const [search, setSearch] = useState("");
   const [voucherOpen, setVoucherOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     ledgerCategory: defaultVoucherCategory,
@@ -84,26 +86,37 @@ export default function LedgerCategoryDetailPage() {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(LEDGER_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setEntries(parsed);
-        }
-      }
       const query = new URLSearchParams(window.location.search);
       const qFrom = query.get("from") || "";
       const qTo = query.get("to") || "";
       if (qFrom) setFromDate(qFrom);
       if (qTo) setToDate(qTo);
     } catch {
-      // fallback to defaults
+      // ignore invalid query
     }
-  }, []);
+
+    if (!isBackendSession) return;
+    let cancelled = false;
+    tarkaApi
+      .getLedger(tileId !== "all" ? { category: tileId } : undefined)
+      .then((res) => {
+        if (!cancelled) setEntries(res.entries.map(mapBackendLedgerEntry));
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load ledger entries",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, tileId, addToast]);
 
   const persistEntries = (next: LedgerEntryRecord[]) => {
     setEntries(next);
-    localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(next));
   };
 
   const applyDatePreset = (preset: "all" | "today" | "7d" | "month") => {
@@ -120,11 +133,51 @@ export default function LedgerCategoryDetailPage() {
     }));
   };
 
-  const handleAddVoucher = (e: React.FormEvent) => {
+  const handleAddVoucher = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const numericAmount = Number(form.amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       addToast({ type: "error", message: "Please enter a valid amount greater than 0" });
+      return;
+    }
+
+    if (isBackendSession) {
+      setIsSubmitting(true);
+      try {
+        const created = await tarkaApi.createLedgerEntry({
+          entry_date: form.date || toIsoDate(new Date()),
+          ledger_category: form.ledgerCategory,
+          account_head: form.accountHead,
+          sub_ledger: form.subLedger.trim() || "-",
+          particulars: form.particulars.trim() || "Manual entry",
+          type: form.type,
+          amount: numericAmount,
+          branch: form.branch,
+        });
+        const mapped = mapBackendLedgerEntry(created);
+        if (tileId === "all" || mapped.ledgerCategory === tileId) {
+          setEntries((prev) => [mapped, ...prev]);
+        }
+        setVoucherOpen(false);
+        setForm((prev) => ({
+          ...prev,
+          subLedger: "",
+          particulars: "",
+          amount: "",
+        }));
+        addToast({
+          type: "success",
+          message: `Entry ${mapped.voucherNo} saved in ${CATEGORY_LABEL_MAP[mapped.ledgerCategory]}`,
+        });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to post ledger voucher",
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 

@@ -1,24 +1,61 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Clock, Eye, Search, UserCheck, UserPlus, Users } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Badge, Breadcrumbs, Button, Card, Input, Select, Table, TrendChartCard, type TableColumn } from "@/components/ui";
+import { Badge, Breadcrumbs, Button, Card, Input, Select, Table, TrendChartCard, useToast, type TableColumn } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { MOCK_CUSTOMERS, SOCIETY_STATS, TREND_CUSTOMERS } from "@/lib/mockData";
+import { mapMemberToCustomer, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
 import { formatDateIN } from "@/lib/utils";
 import type { CustomerRecord } from "@/types";
 
 export default function CustomersPage() {
   const router = useRouter();
+  const { isBackendSession } = useAuth();
   const { t } = useLanguage();
+  const { addToast } = useToast();
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [trendData, setTrendData] = useState<{ weekly: BackendTrendPoint[]; monthly: BackendTrendPoint[] }>({
+    weekly: [],
+    monthly: [],
+  });
   const [search, setSearch] = useState("");
   const [kycFilter, setKycFilter] = useState("ALL");
 
+  useEffect(() => {
+    if (!isBackendSession) {
+      setCustomers([]);
+      setTrendData({ weekly: [], monthly: [] });
+      return;
+    }
+    let cancelled = false;
+    Promise.all([
+      tarkaApi.getMembers(),
+      tarkaApi.getAnalyticsTrends("customers").catch(() => null),
+    ])
+      .then(([rows, trends]) => {
+        if (cancelled) return;
+        setCustomers(rows.map(mapMemberToCustomer));
+        if (trends) setTrendData({ weekly: trends.weekly, monthly: trends.monthly });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load members from backend",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, addToast]);
+
   const filtered = useMemo(() => {
-    return MOCK_CUSTOMERS.filter((c) => {
+    return customers.filter((c) => {
       const matchesSearch =
         c.fullName.toLowerCase().includes(search.toLowerCase()) ||
         c.memberId.toLowerCase().includes(search.toLowerCase()) ||
@@ -26,7 +63,7 @@ export default function CustomersPage() {
       const matchesKyc = kycFilter === "ALL" || c.kycStatus === kycFilter;
       return matchesSearch && matchesKyc;
     });
-  }, [search, kycFilter]);
+  }, [customers, search, kycFilter]);
 
   const columns: TableColumn<CustomerRecord>[] = [
     {
@@ -103,10 +140,14 @@ export default function CustomersPage() {
     },
   ];
 
+  const totalMembersCount = customers.length;
+  const activeMembersCount = customers.filter((c) => c.accountStatus === "Active").length;
+  const pendingKycCount = customers.filter((c) => c.kycStatus === "Pending").length;
+
   const kpis = [
     {
       label: t("customers.totalMembers", "Total Society Members"),
-      value: SOCIETY_STATS.totalMembers.toLocaleString("en-IN"),
+      value: totalMembersCount.toLocaleString("en-IN"),
       sub: t("customers.totalMembersSub", "Registered society members"),
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
       iconClass: "bg-blue-100 text-blue-700",
@@ -114,7 +155,7 @@ export default function CustomersPage() {
     },
     {
       label: t("customers.activeMembers", "Active Members"),
-      value: SOCIETY_STATS.activeMembers.toLocaleString("en-IN"),
+      value: activeMembersCount.toLocaleString("en-IN"),
       sub: t("customers.activeMembersSub", "Transacting accounts"),
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
@@ -122,7 +163,7 @@ export default function CustomersPage() {
     },
     {
       label: t("customers.pendingKyc", "Pending KYC Queue"),
-      value: String(SOCIETY_STATS.pendingKyc),
+      value: String(pendingKycCount),
       sub: t("customers.pendingKycSub", "Awaiting verification"),
       cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80",
       iconClass: "bg-amber-100 text-amber-700",
@@ -169,8 +210,8 @@ export default function CustomersPage() {
         <TrendChartCard
           title="Member Onboarding & KYC Trend"
           subtitle="Track new members and verified KYC progress by week or month"
-          weeklyData={TREND_CUSTOMERS.weekly}
-          monthlyData={TREND_CUSTOMERS.monthly}
+          weeklyData={trendData.weekly}
+          monthlyData={trendData.monthly}
           primaryLabel="Onboarded"
           secondaryLabel="KYC Verified"
           primaryColor="#1D5BF2"

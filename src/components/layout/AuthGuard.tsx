@@ -12,7 +12,7 @@ function isPublicPath(pathname: string): boolean {
 }
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { user, isLoading, canVisit, loginAsRole } = useAuth();
+  const { user, isLoading, canVisit, loginAsRole, logout, isBackendSession, isDemoModeEnabled } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -64,14 +64,25 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
             <Button variant="outline" onClick={() => router.push("/dashboard")}>
               Go to Dashboard
             </Button>
-            <Button
-              onClick={() => {
-                loginAsRole("admin");
-                router.refresh();
-              }}
-            >
-              Switch to Chairman
-            </Button>
+            {isDemoModeEnabled && !isBackendSession ? (
+              <Button
+                onClick={() => {
+                  loginAsRole("admin");
+                  router.refresh();
+                }}
+              >
+                Switch to Chairman
+              </Button>
+            ) : (
+              <Button
+                onClick={() => {
+                  logout();
+                  router.replace("/login");
+                }}
+              >
+                Sign Out &amp; Switch Account
+              </Button>
+            )}
           </div>
         </Card>
       </div>

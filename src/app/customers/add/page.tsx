@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, FileText, FileUp, ShieldCheck, Trash2, UploadCloud, UserPlus } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Badge, Breadcrumbs, Button, Card, Input, Select, Stepper, useToast } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
+import { tarkaApi } from "@/services/tarkaApi";
 
 const STEPS = [
   { id: "basic", title: "Member Details", description: "Personal & contact" },
@@ -16,6 +18,7 @@ type KycDocType = "Aadhaar" | "PAN" | "Member Photo" | "Other";
 
 interface UploadedKycFile {
   id: string;
+  file: File;
   name: string;
   sizeLabel: string;
   isImage: boolean;
@@ -39,10 +42,12 @@ function inferDocType(filename: string): KycDocType {
 
 export default function AddCustomerPage() {
   const router = useRouter();
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadedFiles, setUploadedFiles] = useState<UploadedKycFile[]>([]);
   const uploadedFilesRef = useRef<UploadedKycFile[]>([]);
 
@@ -90,6 +95,7 @@ export default function AddCustomerPage() {
       }
       accepted.push({
         id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        file,
         name: file.name,
         sizeLabel: formatFileSize(file.size),
         isImage,
@@ -133,8 +139,10 @@ export default function AddCustomerPage() {
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     if (missingAadhaarOrPan && !form.approvedByManager) {
       addToast({
         type: "error",
@@ -143,6 +151,50 @@ export default function AddCustomerPage() {
       setStep(1);
       return;
     }
+
+    if (isBackendSession) {
+      const cleanName = form.fullName.trim();
+      const digitsOnlyPhone = form.phone.replace(/\D/g, "");
+      if (!cleanName || !/^\d{10,15}$/.test(digitsOnlyPhone)) {
+        addToast({
+          type: "error",
+          message: "Please enter Full Name and a valid 10-15 digit Mobile Number",
+        });
+        setStep(0);
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append("full_name", cleanName);
+      fd.append("mobile", digitsOnlyPhone);
+      if (form.email.trim()) fd.append("email", form.email.trim());
+      if (form.address.trim()) fd.append("address", form.address.trim());
+      fd.append("branch", form.branch);
+
+      const aadharDoc = uploadedFiles.find((f) => f.docType === "Aadhaar");
+      const panDoc = uploadedFiles.find((f) => f.docType === "PAN");
+      if (aadharDoc) fd.append("aadhar", aadharDoc.file);
+      if (panDoc) fd.append("pan", panDoc.file);
+
+      setIsSubmitting(true);
+      try {
+        const created = await tarkaApi.createMember(fd);
+        addToast({
+          type: "success",
+          message: `Member ${created.full_name || created.member_id} (${created.member_id}) created successfully`,
+        });
+        router.push(`/customers/${created.id}`);
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to create member",
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     addToast({
       type: "success",
       message: form.approvedByManager
@@ -422,8 +474,8 @@ export default function AddCustomerPage() {
                   Next Step
                 </Button>
               ) : (
-                <Button type="submit" variant="success" icon={<CheckCircle2 className="h-4 w-4" />}>
-                  Submit Member Onboarding
+                <Button type="submit" variant="success" disabled={isSubmitting} icon={<CheckCircle2 className="h-4 w-4" />}>
+                  {isSubmitting ? "Creating Member..." : "Submit Member Onboarding"}
                 </Button>
               )}
             </div>

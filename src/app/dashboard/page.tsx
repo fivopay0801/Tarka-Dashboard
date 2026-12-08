@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Bar,
@@ -31,14 +31,17 @@ import {
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Badge, Card } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
+import { formatINR } from "@/lib/utils";
 import {
-  MOCK_CUSTOMERS,
-  MOCK_GOLD_LOANS,
-  MONTHLY_PORTFOLIO_CHART,
-  SOCIETY_STATS,
-  WEEKLY_PORTFOLIO_CHART,
-} from "@/lib/mockData";
+  mapBackendGoldLoan,
+  mapMemberToCustomer,
+  tarkaApi,
+  type BackendAnalyticsOverview,
+  type BackendPortfolioPoint,
+} from "@/services/tarkaApi";
+import type { CustomerRecord, GoldLoanRecord } from "@/types";
 
 interface SparklineKpi {
   title: string;
@@ -53,21 +56,59 @@ interface SparklineKpi {
 }
 
 export default function DashboardPage() {
+  const { isBackendSession } = useAuth();
   const { t, language } = useLanguage();
   const [timeframe, setTimeframe] = useState<"weekly" | "6m" | "3m">("6m");
+  const [liveCustomers, setLiveCustomers] = useState<CustomerRecord[]>([]);
+  const [liveGoldLoans, setLiveGoldLoans] = useState<GoldLoanRecord[]>([]);
+  const [overview, setOverview] = useState<BackendAnalyticsOverview | null>(null);
+  const [liveChart, setLiveChart] = useState<BackendPortfolioPoint[] | null>(null);
 
-  const pendingKycList = MOCK_CUSTOMERS.filter((c) => c.kycStatus === "Pending");
+  useEffect(() => {
+    if (!isBackendSession) {
+      setLiveCustomers([]);
+      setLiveGoldLoans([]);
+      setOverview(null);
+      setLiveChart(null);
+      return;
+    }
 
-  const activeGoldLoans = MOCK_GOLD_LOANS.filter((g) => g.status === "Active").length;
-  const overdueGoldLoans = MOCK_GOLD_LOANS.filter((g) => g.status === "Overdue").length;
-  const reviewGoldLoans = MOCK_GOLD_LOANS.filter((g) => g.status === "Pending Review").length;
+    let cancelled = false;
+    Promise.allSettled([
+      tarkaApi.getAnalyticsOverview(timeframe),
+      tarkaApi.getMembers(),
+      tarkaApi.getGoldLoans(),
+    ]).then(([overviewRes, membersRes, loansRes]) => {
+      if (cancelled) return;
+      if (overviewRes.status === "fulfilled") {
+        setOverview(overviewRes.value);
+        setLiveChart(overviewRes.value.portfolioChart);
+      }
+      if (membersRes.status === "fulfilled") {
+        setLiveCustomers(membersRes.value.map(mapMemberToCustomer));
+      }
+      if (loansRes.status === "fulfilled") {
+        setLiveGoldLoans(loansRes.value.map(mapBackendGoldLoan));
+      }
+    });
 
-  const chartData =
-    timeframe === "weekly"
-      ? WEEKLY_PORTFOLIO_CHART
-      : timeframe === "3m"
-        ? MONTHLY_PORTFOLIO_CHART.slice(-3)
-        : MONTHLY_PORTFOLIO_CHART;
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, timeframe]);
+
+  const pendingKycList = liveCustomers.filter((c) => c.kycStatus === "Pending");
+  const pendingKycCount = overview?.stats.pendingKyc ?? pendingKycList.length;
+
+  const activeGoldLoans =
+    overview?.stats.activeGoldLoans ?? liveGoldLoans.filter((g) => g.status === "Active").length;
+  const overdueGoldLoans =
+    overview?.stats.overdueGoldLoans ?? liveGoldLoans.filter((g) => g.status === "Overdue").length;
+  const reviewGoldLoans =
+    overview?.stats.pendingReviewGoldLoans ??
+    liveGoldLoans.filter((g) => g.status === "Pending Review").length;
+
+  const chartData = liveChart || [];
 
   const localeCode = language === "mr" ? "mr-IN" : language === "hi" ? "hi-IN" : "en-IN";
   const todayDisplay = new Date().toLocaleDateString(localeCode, {
@@ -76,16 +117,30 @@ export default function DashboardPage() {
     year: "numeric",
   });
 
+  const fdTotal = overview?.stats.fdCorpus ?? 0;
+  const goldTotal = overview?.stats.goldLoanBook ?? 0;
+  const shareTotal = overview?.stats.shareCapital ?? 0;
+  const combinedTotal = fdTotal + goldTotal + shareTotal;
+  const pct = (part: number) =>
+    combinedTotal > 0 ? `${((part / combinedTotal) * 100).toFixed(1)}%` : "0%";
+
   const portfolioDonut = [
-    { name: t("dashboard.fixedDeposits", "Fixed Deposits"), value: 14.85, share: "54.6%", color: "#1D5BF2", amount: "₹14.85 Cr" },
-    { name: t("dashboard.goldLoanBook", "Gold Loan Book"), value: 9.64, share: "35.5%", color: "#F59E0B", amount: "₹9.64 Cr" },
-    { name: t("dashboard.shareCapital", "Share Capital"), value: 2.7, share: "9.9%", color: "#0B8A3E", amount: "₹2.70 Cr" },
+    { name: t("dashboard.fixedDeposits", "Fixed Deposits"), value: fdTotal || 1, share: pct(fdTotal), color: "#1D5BF2", amount: formatINR(fdTotal) },
+    { name: t("dashboard.goldLoanBook", "Gold Loan Book"), value: goldTotal || 1, share: pct(goldTotal), color: "#F59E0B", amount: formatINR(goldTotal) },
+    { name: t("dashboard.shareCapital", "Share Capital"), value: shareTotal || 1, share: pct(shareTotal), color: "#0B8A3E", amount: formatINR(shareTotal) },
   ];
+
+  const totalMembersDisplay = (overview?.stats.totalMembers ?? liveCustomers.length).toLocaleString("en-IN");
+  const activeMembersDisplay = (
+    overview?.stats.activeMembers ?? liveCustomers.filter((c) => c.accountStatus === "Active").length
+  ).toLocaleString("en-IN");
+
+  const liveTotals = overview ? overview.stats : null;
 
   const kpiCards: SparklineKpi[] = [
     {
       title: t("dashboard.totalMembers", "Total Members"),
-      value: SOCIETY_STATS.totalMembers.toLocaleString("en-IN"),
+      value: totalMembersDisplay,
       trend: "6.2%",
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
       iconBgClass: "bg-blue-100 text-blue-700",
@@ -96,7 +151,7 @@ export default function DashboardPage() {
     },
     {
       title: t("dashboard.activeMembers", "Active Members"),
-      value: SOCIETY_STATS.activeMembers.toLocaleString("en-IN"),
+      value: activeMembersDisplay,
       trend: "6.4%",
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconBgClass: "bg-emerald-100 text-emerald-700",
@@ -107,7 +162,7 @@ export default function DashboardPage() {
     },
     {
       title: t("dashboard.fdCorpus", "FD Corpus"),
-      value: "₹14.85 Cr",
+      value: formatINR(liveTotals?.fdCorpus ?? 0),
       trend: "8.1%",
       cardClass: "bg-linear-to-br from-violet-50 via-white to-violet-50/70 border-violet-200/80",
       iconBgClass: "bg-violet-100 text-violet-700",
@@ -118,7 +173,7 @@ export default function DashboardPage() {
     },
     {
       title: t("dashboard.goldLoanBook", "Gold Loan Book"),
-      value: "₹9.64 Cr",
+      value: formatINR(liveTotals?.goldLoanBook ?? 0),
       trend: "5.7%",
       cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80",
       iconBgClass: "bg-amber-100 text-amber-700",
@@ -129,7 +184,7 @@ export default function DashboardPage() {
     },
     {
       title: t("dashboard.shareCapital", "Share Capital"),
-      value: "₹2.70 Cr",
+      value: formatINR(liveTotals?.shareCapital ?? 0),
       trend: "4.3%",
       cardClass: "bg-linear-to-br from-cyan-50 via-white to-teal-50/70 border-cyan-200/80",
       iconBgClass: "bg-cyan-100 text-cyan-700",
@@ -365,7 +420,9 @@ export default function DashboardPage() {
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-                  <span className="text-sm font-extrabold text-neutral-900">₹27.19 Cr</span>
+                  <span className="text-sm font-extrabold text-neutral-900">
+                    {formatINR(combinedTotal)}
+                  </span>
                   <span className="text-[10px] font-semibold text-neutral-500">
                     {t("dashboard.total", "Total")}
                   </span>
@@ -438,13 +495,13 @@ export default function DashboardPage() {
                 </p>
               </div>
               <Badge variant="warning">
-                {SOCIETY_STATS.pendingKyc} {t("dashboard.pendingBadge", "Pending")}
+                {pendingKycCount} {t("dashboard.pendingBadge", "Pending")}
               </Badge>
             </div>
 
             <div className="flex items-center justify-between gap-3 pt-1">
               <div className="flex items-center -space-x-2">
-                {pendingKycList.map((cust, i) => {
+                {pendingKycList.slice(0, 4).map((cust, i) => {
                   const initials = cust.fullName
                     .split(" ")
                     .map((n) => n[0])
@@ -469,7 +526,7 @@ export default function DashboardPage() {
                   );
                 })}
                 <div className="w-9 h-9 rounded-full border-2 border-white bg-neutral-100 text-neutral-700 text-xs font-bold flex items-center justify-center">
-                  +{Math.max(0, SOCIETY_STATS.pendingKyc - pendingKycList.length)}
+                  +{Math.max(0, pendingKycCount - Math.min(4, pendingKycList.length))}
                 </div>
               </div>
 

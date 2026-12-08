@@ -6,45 +6,94 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, Calendar, CheckCircle2, Landmark, Percent, Power } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Badge, Breadcrumbs, Button, Card, useToast } from "@/components/ui";
-import { MOCK_FD_PRODUCTS } from "@/lib/mockData";
+import { useAuth } from "@/context/AuthContext";
+import { mapBackendFdProduct, tarkaApi } from "@/services/tarkaApi";
 import { formatINR } from "@/lib/utils";
 import type { FdProductRecord } from "@/types";
 
-const FD_PRODUCTS_STORAGE_KEY = "tarka_fd_products";
-
 export default function FdProductDetailPage() {
   const params = useParams<{ id: string }>();
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
-  const [products, setProducts] = useState<FdProductRecord[]>(MOCK_FD_PRODUCTS);
+  const [products, setProducts] = useState<FdProductRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(FD_PRODUCTS_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setProducts(parsed);
-        }
-      }
-    } catch {
-      // fallback to defaults
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
     }
-  }, []);
+    let cancelled = false;
+    setIsLoading(true);
+    tarkaApi
+      .getFdProducts()
+      .then((rows) => {
+        if (!cancelled) setProducts(rows.map(mapBackendFdProduct));
+      })
+      .catch(() => {
+        // ignore
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession]);
 
   const product = products.find((p) => p.id === params.id) || products[0];
 
-  const handleToggleStatus = () => {
+  const handleToggleStatus = async () => {
+    if (!product) return;
     const nextStatus: FdProductRecord["status"] = product.status === "Active" ? "Inactive" : "Active";
+    if (isBackendSession) {
+      try {
+        const updated = await tarkaApi.updateFdProduct(product.id, {
+          is_active: nextStatus === "Active",
+        });
+        const mapped = mapBackendFdProduct(updated);
+        setProducts((prev) => prev.map((p) => (p.id === product.id ? mapped : p)));
+        addToast({
+          type: nextStatus === "Active" ? "success" : "info",
+          message: `${product.name} marked as ${nextStatus}`,
+        });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to update FD product status",
+        });
+      }
+      return;
+    }
+
     const nextProducts = products.map((p) =>
       p.id === product.id ? { ...p, status: nextStatus } : p
     );
     setProducts(nextProducts);
-    localStorage.setItem(FD_PRODUCTS_STORAGE_KEY, JSON.stringify(nextProducts));
     addToast({
       type: nextStatus === "Active" ? "success" : "info",
       message: `${product.name} marked as ${nextStatus}`,
     });
   };
+
+  if (!product) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-4">
+          <Link
+            href="/deposits/products"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-primary-700 hover:underline"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Products
+          </Link>
+          <Card className="rounded-2xl p-8 text-center text-sm text-neutral-600">
+            {isLoading ? "Loading FD product..." : "FD product not found."}
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

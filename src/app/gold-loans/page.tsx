@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Coins, Eye, PackagePlus, Pencil, Plus, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Coins, Eye, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
@@ -17,39 +17,71 @@ import {
   useToast,
   type TableColumn,
 } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { LIVE_GOLD_RATE_MOCK, MOCK_GOLD_LOANS, TREND_GOLD_LOANS } from "@/lib/mockData";
+import { mapBackendGoldLoan, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type { GoldLoanRecord } from "@/types";
 
-const GOLD_RATE_STORAGE_KEY = "tarka_live_gold_rates";
-
 export default function GoldLoansPage() {
   const router = useRouter();
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
   const { t } = useLanguage();
+  const [loans, setLoans] = useState<GoldLoanRecord[]>([]);
+  const [trendData, setTrendData] = useState<{ weekly: BackendTrendPoint[]; monthly: BackendTrendPoint[] }>({
+    weekly: [],
+    monthly: [],
+  });
   const [search, setSearch] = useState("");
-  const [rates, setRates] = useState(LIVE_GOLD_RATE_MOCK);
+  const [rates, setRates] = useState({
+    rate24KPerGram: 0,
+    rate22KPerGram: 0,
+    rate18KPerGram: 0,
+    updatedAt: "—",
+    source: "Tarka Backend Config",
+  });
   const [isRateModalOpen, setIsRateModalOpen] = useState(false);
   const [rateDraft, setRateDraft] = useState({
-    rate24KPerGram: String(LIVE_GOLD_RATE_MOCK.rate24KPerGram),
-    rate22KPerGram: String(LIVE_GOLD_RATE_MOCK.rate22KPerGram),
-    rate18KPerGram: String(LIVE_GOLD_RATE_MOCK.rate18KPerGram),
+    rate24KPerGram: "",
+    rate22KPerGram: "",
+    rate18KPerGram: "",
   });
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(GOLD_RATE_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.rate24KPerGram && parsed?.rate22KPerGram && parsed?.rate18KPerGram) {
-          setRates(parsed);
+    if (!isBackendSession) return;
+    let cancelled = false;
+    Promise.all([
+      tarkaApi.getGoldLoans(),
+      tarkaApi.getGoldLoanConfig(),
+      tarkaApi.getAnalyticsTrends("gold_loans").catch(() => null),
+    ])
+      .then(([loanRows, cfg, trends]) => {
+        if (cancelled) return;
+        setLoans(loanRows.map(mapBackendGoldLoan));
+        if (trends) setTrendData({ weekly: trends.weekly, monthly: trends.monthly });
+        if (cfg?.rates_by_purity) {
+          setRates({
+            rate24KPerGram: cfg.rates_by_purity["24K"],
+            rate22KPerGram: cfg.rates_by_purity["22K"],
+            rate18KPerGram: cfg.rates_by_purity["18K"],
+            updatedAt: cfg.updated_at ? formatDateIN(cfg.updated_at) : "Live Backend Config",
+            source: "Tarka Backend Config",
+          });
         }
-      }
-    } catch {
-      // fallback to default rates
-    }
-  }, []);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load gold loans from backend",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, addToast]);
 
   const openRateModal = () => {
     setRateDraft({
@@ -60,7 +92,7 @@ export default function GoldLoansPage() {
     setIsRateModalOpen(true);
   };
 
-  const handleSaveRates = (e: React.FormEvent) => {
+  const handleSaveRates = async (e: React.FormEvent) => {
     e.preventDefault();
     const r24 = Number(rateDraft.rate24KPerGram);
     const r22 = Number(rateDraft.rate22KPerGram);
@@ -69,6 +101,31 @@ export default function GoldLoansPage() {
       addToast({ type: "error", message: "Please enter valid gold rates greater than 0" });
       return;
     }
+
+    if (isBackendSession) {
+      try {
+        const updated = await tarkaApi.updateGoldLoanConfig({
+          base_weight_grams: 1,
+          base_price: r24,
+        });
+        setRates({
+          rate24KPerGram: updated.rates_by_purity["24K"],
+          rate22KPerGram: updated.rates_by_purity["22K"],
+          rate18KPerGram: updated.rates_by_purity["18K"],
+          updatedAt: "Just now",
+          source: "Tarka Backend Config",
+        });
+        setIsRateModalOpen(false);
+        addToast({ type: "success", message: "Gold rate updated in backend (24K base rate)" });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to update gold rate",
+        });
+      }
+      return;
+    }
+
     const next = {
       rate24KPerGram: r24,
       rate22KPerGram: r22,
@@ -77,12 +134,11 @@ export default function GoldLoansPage() {
       source: "Manual Society Rate Override",
     };
     setRates(next);
-    localStorage.setItem(GOLD_RATE_STORAGE_KEY, JSON.stringify(next));
     setIsRateModalOpen(false);
     addToast({ type: "success", message: "Today's gold rates updated" });
   };
 
-  const filtered = MOCK_GOLD_LOANS.filter(
+  const filtered = loans.filter(
     (loan) =>
       loan.loanNo.toLowerCase().includes(search.toLowerCase()) ||
       loan.memberName.toLowerCase().includes(search.toLowerCase()) ||
@@ -170,10 +226,13 @@ export default function GoldLoansPage() {
     },
   ];
 
+  const activeLoansList = loans.filter((l) => l.status === "Active");
+  const totalBookValue = activeLoansList.reduce((sum, l) => sum + l.outstandingPrincipal, 0);
+
   const kpis = [
     {
       label: t("goldLoans.goldLoanBook", "Gold Loan Book"),
-      value: "₹9.64 Cr",
+      value: formatINR(totalBookValue),
       sub: t("goldLoans.goldLoanBookSub", "Total pledged portfolio"),
       cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80",
       iconClass: "bg-amber-100 text-amber-700",
@@ -181,7 +240,7 @@ export default function GoldLoansPage() {
     },
     {
       label: t("goldLoans.activeLoans", "Active Loans"),
-      value: String(MOCK_GOLD_LOANS.filter((l) => l.status === "Active").length),
+      value: String(activeLoansList.length),
       sub: t("goldLoans.activeLoansSub", "Regular interest accounts"),
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
@@ -189,7 +248,7 @@ export default function GoldLoansPage() {
     },
     {
       label: t("goldLoans.overdueInterest", "Overdue Interest"),
-      value: String(MOCK_GOLD_LOANS.filter((l) => l.status === "Overdue").length),
+      value: String(loans.filter((l) => l.status === "Overdue").length),
       sub: t("goldLoans.overdueInterestSub", "Requires monthly follow-up"),
       cardClass: "bg-linear-to-br from-rose-50 via-white to-rose-50/70 border-rose-200/80",
       iconClass: "bg-rose-100 text-rose-700",
@@ -209,14 +268,6 @@ export default function GoldLoansPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <Link href="/gold-loans/products">
-              <Button
-                className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
-                icon={<PackagePlus className="h-4 w-4" />}
-              >
-                Gold Loan Products
-              </Button>
-            </Link>
             <Link href="/gold-loans/apply">
               <Button
                 className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
@@ -288,8 +339,8 @@ export default function GoldLoansPage() {
         <TrendChartCard
           title="Gold Loan Disbursement & Interest Trend (₹ in Lakhs)"
           subtitle="Monitor loan book and monthly interest collections by week or month"
-          weeklyData={TREND_GOLD_LOANS.weekly}
-          monthlyData={TREND_GOLD_LOANS.monthly}
+          weeklyData={trendData.weekly}
+          monthlyData={trendData.monthly}
           primaryLabel="Loan Book (₹L)"
           secondaryLabel="Interest Collected (₹L)"
           primaryColor="#E67E17"

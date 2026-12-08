@@ -1,12 +1,4 @@
-import {
-  MOCK_CUSTOMERS,
-  MOCK_FDS,
-  MOCK_GOLD_LOANS,
-  MOCK_LEDGER,
-  MOCK_SHARES,
-} from "@/lib/mockData";
 import type { ExportColumn } from "@/lib/reportExport";
-import { formatINR } from "@/lib/utils";
 
 export type ReportTypeId = "kyc" | "shares" | "fd" | "gold" | "ledger";
 
@@ -26,56 +18,58 @@ export const REPORT_TILES: ReportTileMeta[] = [
     title: "Customer & KYC Report",
     subtitle: "Member directory and KYC verification status",
     iconBg: "bg-blue-50 text-primary-700",
-    recordCount: MOCK_CUSTOMERS.length,
+    recordCount: 0,
     highlightLabel: "Verified KYC",
-    highlightValue: `${MOCK_CUSTOMERS.filter((c) => c.kycStatus === "Verified").length} of ${MOCK_CUSTOMERS.length}`,
+    highlightValue: "—",
   },
   {
     id: "shares",
     title: "Share Purchase Report",
     subtitle: "Share certificates, units, and allotted amounts",
     iconBg: "bg-purple-50 text-purple-700",
-    recordCount: MOCK_SHARES.length,
+    recordCount: 0,
     highlightLabel: "Total Allotted",
-    highlightValue: formatINR(MOCK_SHARES.reduce((s, r) => s + r.totalAmount, 0)),
+    highlightValue: "—",
   },
   {
     id: "fd",
     title: "Fixed Deposits (FD) Report",
     subtitle: "Active and matured society fixed deposits",
     iconBg: "bg-indigo-50 text-indigo-700",
-    recordCount: MOCK_FDS.length,
+    recordCount: 0,
     highlightLabel: "Total Principal",
-    highlightValue: formatINR(MOCK_FDS.reduce((s, r) => s + r.principal, 0)),
+    highlightValue: "—",
   },
   {
     id: "gold",
     title: "Gold Loans Report",
     subtitle: "Pledged gold loans, balances & monthly interest",
     iconBg: "bg-amber-50 text-amber-700",
-    recordCount: MOCK_GOLD_LOANS.length,
+    recordCount: 0,
     highlightLabel: "Outstanding",
-    highlightValue: formatINR(MOCK_GOLD_LOANS.reduce((s, r) => s + r.outstandingPrincipal, 0)),
+    highlightValue: "—",
   },
   {
     id: "ledger",
     title: "Ledger Summary Report",
     subtitle: "Account inflows, payouts, and voucher log",
     iconBg: "bg-emerald-50 text-emerald-700",
-    recordCount: MOCK_LEDGER.length,
+    recordCount: 0,
     highlightLabel: "Money In",
-    highlightValue: formatINR(
-      MOCK_LEDGER.filter((r) => r.type === "Credit").reduce((s, r) => s + r.amount, 0)
-    ),
+    highlightValue: "—",
   },
 ];
 
-export function getReportExportPayload(reportType: ReportTypeId): {
+export function buildReportExportPayload(
+  reportType: ReportTypeId,
+  rowsInput: Array<Record<string, unknown>>
+): {
   filename: string;
   title: string;
   columns: ExportColumn[];
   rows: Array<Record<string, unknown>>;
 } {
+  const rows = rowsInput.map((r) => ({ ...r }));
   switch (reportType) {
     case "shares":
       return {
@@ -89,7 +83,7 @@ export function getReportExportPayload(reportType: ReportTypeId): {
           { header: "Total Amount", key: "totalAmount" },
           { header: "Status", key: "status" },
         ],
-        rows: MOCK_SHARES.map((r) => ({ ...r })),
+        rows,
       };
     case "fd":
       return {
@@ -103,7 +97,7 @@ export function getReportExportPayload(reportType: ReportTypeId): {
           { header: "Maturity Date", key: "maturityDate" },
           { header: "Status", key: "status" },
         ],
-        rows: MOCK_FDS.map((r) => ({ ...r })),
+        rows,
       };
     case "gold":
       return {
@@ -118,7 +112,7 @@ export function getReportExportPayload(reportType: ReportTypeId): {
           { header: "Rate % P.A.", key: "interestRatePA" },
           { header: "Status", key: "status" },
         ],
-        rows: MOCK_GOLD_LOANS.map((r) => ({ ...r })),
+        rows,
       };
     case "ledger":
       return {
@@ -131,7 +125,7 @@ export function getReportExportPayload(reportType: ReportTypeId): {
           { header: "Type", key: "type" },
           { header: "Amount", key: "amount" },
         ],
-        rows: MOCK_LEDGER.map((r) => ({ ...r })),
+        rows,
       };
     default:
       return {
@@ -143,7 +137,7 @@ export function getReportExportPayload(reportType: ReportTypeId): {
           { header: "Phone", key: "phone" },
           { header: "KYC Status", key: "kycStatus" },
         ],
-        rows: MOCK_CUSTOMERS.map((r) => ({ ...r })),
+        rows,
       };
   }
 }

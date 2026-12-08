@@ -7,10 +7,7 @@ import { CheckCircle2, ShieldCheck, UserPlus } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Breadcrumbs, Button, Card, Input, Select, Stepper, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
-import { MOCK_EMPLOYEES } from "@/lib/mockData";
-import type { EmployeeRecord } from "@/types";
-
-const EMPLOYEES_STORAGE_KEY = "tarka_employees_v1";
+import { mapFrontendRoleToBackend, tarkaApi } from "@/services/tarkaApi";
 
 const STEPS = [
   { id: "personal", title: "Personal Info", description: "Identity & contact" },
@@ -29,18 +26,24 @@ const PRIVILEGE_OPTIONS = [
 export default function AddEmployeePage() {
   const router = useRouter();
   const { addToast } = useToast();
-  const { roles, rolePermissions } = useAuth();
+  const { roles, rolePermissions, isBackendSession } = useAuth();
   const [step, setStep] = useState(0);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const assignableRoles = roles.filter((r) => r.id !== "admin");
   const [form, setForm] = useState({
     firstName: "",
     lastName: "",
     email: "",
     phone: "",
+    password: "",
     address: "",
     city: "Pune",
     emergencyName: "",
     emergencyPhone: "",
-    role: roles.find((r) => r.id === "branch_manager")?.id || roles[0]?.id || "branch_manager",
+    role:
+      assignableRoles.find((r) => r.id === "branch_manager")?.id ||
+      assignableRoles[0]?.id ||
+      "branch_manager",
     department: "Society Operations",
     designation: "",
     branch: "Tarka Main Office",
@@ -61,46 +64,55 @@ export default function AddEmployeePage() {
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`.trim() || "New Society Staff";
     const email = form.email.trim() || `${fullName.toLowerCase().replace(/\s+/g, ".")}@tarkacoop.in`;
 
-    let existing: EmployeeRecord[] = MOCK_EMPLOYEES;
-    try {
-      const saved = localStorage.getItem(EMPLOYEES_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          existing = parsed;
-        }
+    if (isBackendSession) {
+      if (!form.password || form.password.length < 6) {
+        addToast({ type: "error", message: "Please set an initial password (minimum 6 characters)" });
+        setStep(0);
+        return;
       }
-    } catch {
-      // fallback to default list
+      setIsSubmitting(true);
+      try {
+        await tarkaApi.createEmployee({
+          name: fullName,
+          email,
+          phone: form.phone.trim() || undefined,
+          password: form.password,
+          role: mapFrontendRoleToBackend(form.role),
+          branch: form.branch,
+          metadata: {
+            department: form.department,
+            designation: form.designation.trim() || selectedRoleDef?.label || "Society Staff",
+            employmentType: form.employmentType,
+            dateOfJoining: form.dateOfJoining || new Date().toISOString().slice(0, 10),
+            privileges: form.privileges,
+          },
+        });
+        addToast({
+          type: "success",
+          message: `${fullName} created in backend as ${selectedRoleDef?.label || form.role}`,
+        });
+        router.push("/employees");
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to create employee",
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
     }
 
-    const newEmployee: EmployeeRecord = {
-      id: `emp-${Date.now()}`,
-      employeeId: `TARKA-STF-${String(existing.length + 1).padStart(3, "0")}`,
-      fullName,
-      email,
-      phone: form.phone.trim() || "+91 98220 00000",
-      role: form.role,
-      department: form.department,
-      designation: form.designation.trim() || selectedRoleDef?.label || "Society Staff",
-      branch: form.branch,
-      employmentType: form.employmentType,
-      dateOfJoining: form.dateOfJoining || new Date().toISOString().slice(0, 10),
-      status: "Active",
-      privileges: form.privileges,
-    };
-
-    localStorage.setItem(EMPLOYEES_STORAGE_KEY, JSON.stringify([newEmployee, ...existing]));
     addToast({
-      type: "success",
-      message: `${newEmployee.fullName} added as ${selectedRoleDef?.label || form.role}`,
+      type: "error",
+      message: "Sign in with a backend session to create staff accounts.",
     });
-    router.push("/employees");
   };
 
   return (
@@ -158,6 +170,13 @@ export default function AddEmployeePage() {
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 />
+                <Input
+                  label={isBackendSession ? "Initial Login Password *" : "Initial Login Password (Optional in Demo)"}
+                  type="password"
+                  placeholder="Minimum 6 characters"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                />
               </div>
             )}
 
@@ -197,7 +216,7 @@ export default function AddEmployeePage() {
                       label="Assigned Role *"
                       value={form.role}
                       onChange={(e) => setForm({ ...form, role: e.target.value })}
-                      options={roles.map((role) => ({
+                      options={assignableRoles.map((role) => ({
                         label: role.isSystem ? `${role.label}` : `${role.label} (Custom Role)`,
                         value: role.id,
                       }))}

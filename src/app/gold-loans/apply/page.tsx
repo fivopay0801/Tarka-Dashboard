@@ -5,75 +5,129 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Coins, Info } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Breadcrumbs, Button, Card, Input, Select, useToast } from "@/components/ui";
-import { LIVE_GOLD_RATE_MOCK, MOCK_CUSTOMERS, MOCK_GOLD_LOAN_PRODUCTS } from "@/lib/mockData";
+import { useAuth } from "@/context/AuthContext";
+import { mapMemberToCustomer, tarkaApi, type BackendGoldLoanConfig } from "@/services/tarkaApi";
 import { formatINR } from "@/lib/utils";
-import type { GoldLoanProductRecord } from "@/types";
-
-const GOLD_LOAN_PRODUCTS_KEY = "tarka_gold_loan_products";
-const GOLD_RATE_STORAGE_KEY = "tarka_live_gold_rates";
+import type { CustomerRecord } from "@/types";
 
 export default function ApplyGoldLoanPage() {
   const router = useRouter();
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
-  const [products, setProducts] = useState<GoldLoanProductRecord[]>(MOCK_GOLD_LOAN_PRODUCTS);
-  const [selectedProductId, setSelectedProductId] = useState<string>(MOCK_GOLD_LOAN_PRODUCTS[0].id);
-  const [rates, setRates] = useState(LIVE_GOLD_RATE_MOCK);
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [config, setConfig] = useState<BackendGoldLoanConfig | null>(null);
+  const [rates, setRates] = useState({
+    rate24KPerGram: 0,
+    rate22KPerGram: 0,
+    rate18KPerGram: 0,
+    updatedAt: "—",
+    source: "Tarka Backend Config",
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [form, setForm] = useState({
-    memberId: MOCK_CUSTOMERS[0].memberId,
+    memberId: "",
     ornamentSummary: "",
     grossWeightGrams: "",
-    purity: "22K",
+    purity: "22K" as "24K" | "22K" | "20K" | "18K",
     requestedAmount: "",
-    interestRatePA: String(MOCK_GOLD_LOAN_PRODUCTS[0].interestRatePA),
-    tenureMonths: String(MOCK_GOLD_LOAN_PRODUCTS[0].maxTenureMonths),
+    tenureMonths: "12",
   });
 
   useEffect(() => {
-    try {
-      const savedProducts = localStorage.getItem(GOLD_LOAN_PRODUCTS_KEY);
-      if (savedProducts) {
-        const parsed = JSON.parse(savedProducts) as GoldLoanProductRecord[];
-        const active = parsed.filter((p) => p.status === "Active");
-        if (active.length > 0) {
-          setProducts(active);
-          setSelectedProductId(active[0].id);
+    if (!isBackendSession) return;
+    let cancelled = false;
+    Promise.all([tarkaApi.getMembers(), tarkaApi.getGoldLoanConfig()])
+      .then(([memberRows, cfg]) => {
+        if (cancelled) return;
+        const mapped = memberRows.map(mapMemberToCustomer);
+        setCustomers(mapped);
+        if (mapped.length > 0) {
           setForm((prev) => ({
             ...prev,
-            interestRatePA: String(active[0].interestRatePA),
-            tenureMonths: String(active[0].maxTenureMonths),
+            memberId: prev.memberId || mapped[0].memberId,
           }));
         }
-      }
-      const savedRates = localStorage.getItem(GOLD_RATE_STORAGE_KEY);
-      if (savedRates) {
-        const parsedRates = JSON.parse(savedRates);
-        if (parsedRates?.rate22KPerGram && parsedRates?.rate24KPerGram) {
-          setRates(parsedRates);
+        if (cfg) {
+          setConfig(cfg);
+          if (cfg.rates_by_purity) {
+            setRates({
+              rate24KPerGram: cfg.rates_by_purity["24K"],
+              rate22KPerGram: cfg.rates_by_purity["22K"],
+              rate18KPerGram: cfg.rates_by_purity["18K"],
+              updatedAt: "Live Backend Config",
+              source: "Tarka Backend Config",
+            });
+          }
         }
-      }
-    } catch {
-      // fallback to defaults
-    }
-  }, []);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load gold loan configuration",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, addToast]);
 
-  const selectedProduct = products.find((p) => p.id === selectedProductId) || products[0];
+  const maxLtvPercent = config ? Math.round(config.max_ltv_ratio * 100) : 75;
+  const baseMonthlyRate = config ? config.base_monthly_rate : 2.0;
+  const interestRatePA = (baseMonthlyRate * 12).toFixed(2);
+  const minPrincipalPayment = config ? config.min_principal_payment : 500;
+  const processingFeePercent = config ? config.processing_fee_percent : 0.5;
 
-  const handleProductChange = (productId: string) => {
-    setSelectedProductId(productId);
-    const prod = products.find((p) => p.id === productId);
-    if (prod) {
-      setForm((prev) => ({
-        ...prev,
-        interestRatePA: String(prod.interestRatePA),
-        tenureMonths: String(prod.maxTenureMonths),
-      }));
-    }
-  };
+  const weightNum = Number(form.grossWeightGrams) || 0;
+  const rateForPurity =
+    form.purity === "24K"
+      ? rates.rate24KPerGram
+      : form.purity === "18K"
+      ? rates.rate18KPerGram
+      : form.purity === "20K"
+      ? Math.round((rates.rate24KPerGram * 20) / 24)
+      : rates.rate22KPerGram;
+  const estimatedMarketValue = Math.round(weightNum * rateForPurity);
+  const maxEligibleAmount = Math.round(estimatedMarketValue * (maxLtvPercent / 100));
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    addToast({ type: "success", message: "Gold Loan application UI submitted (no calculation logic yet)" });
+    if (isSubmitting) return;
+
+    if (!form.memberId || !form.ornamentSummary.trim() || weightNum < 1 || !form.requestedAmount) {
+      addToast({ type: "error", message: "Please fill all required gold loan details" });
+      return;
+    }
+
+    if (isBackendSession) {
+      setIsSubmitting(true);
+      try {
+        const created = await tarkaApi.applyGoldLoan({
+          member_id: form.memberId,
+          ornament_type: form.ornamentSummary.trim(),
+          purity: form.purity,
+          weight_grams: weightNum,
+          requested_amount: Number(form.requestedAmount),
+        });
+        addToast({
+          type: "success",
+          message: `Gold Loan ${created.loan_number} submitted for review`,
+        });
+        router.push(`/gold-loans/${created.id}`);
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to submit gold loan application",
+        });
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    addToast({ type: "success", message: "Gold Loan application UI submitted" });
     router.push("/gold-loans");
   };
 
@@ -91,7 +145,7 @@ export default function ApplyGoldLoanPage() {
             />
             <h1 className="text-2xl font-extrabold text-white">Gold Loan Application</h1>
             <p className="text-sm text-blue-100">
-              UI-only intake form (business & valuation calculation logic will be added later).
+              Submit a new member gold loan application using active society valuation &amp; LTV terms.
             </p>
           </div>
           <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-white/15 items-center justify-center">
@@ -102,11 +156,11 @@ export default function ApplyGoldLoanPage() {
         <Card className="rounded-2xl bg-linear-to-r from-amber-50 via-orange-50/40 to-white border-amber-200 flex items-start gap-3">
           <Info className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
           <div className="text-xs text-neutral-800 space-y-1">
-            <p className="font-bold text-amber-900">Gold Loan Product Rules & Live Rate (Display Reference)</p>
+            <p className="font-bold text-amber-900">TARKA Flexible Gold Loan Rules &amp; Live Rate</p>
             <p>
-              • {selectedProduct?.monthlyInterestMandatory ? "Interest mandatory each month" : "Flexible interest"} •
-              Principal repayment minimum: {formatINR(selectedProduct?.minPrincipalPayment || 500)} • Max Loan-to-Value (LTV):{" "}
-              {selectedProduct?.maxLtvPercent || 75}% • Fee: {selectedProduct?.processingFeeLabel || "Standard"}
+              • Base Interest: {baseMonthlyRate}%/month ({interestRatePA}% P.A.) • Principal repayment minimum:{" "}
+              {formatINR(minPrincipalPayment)} • Max Loan-to-Value (LTV): {maxLtvPercent}% • Processing Fee:{" "}
+              {processingFeePercent}%
             </p>
             <p>
               • Current Gold Rate: 22K {formatINR(rates.rate22KPerGram)}/g | 24K {formatINR(rates.rate24KPerGram)}/g |
@@ -122,86 +176,60 @@ export default function ApplyGoldLoanPage() {
                 label="Member *"
                 value={form.memberId}
                 onChange={(e) => setForm({ ...form, memberId: e.target.value })}
-                options={MOCK_CUSTOMERS.map((c) => ({
+                options={customers.map((c) => ({
                   label: `${c.fullName} (${c.memberId})`,
                   value: c.memberId,
                 }))}
               />
-              <Select
-                label="Gold Loan Product / Scheme *"
-                value={selectedProductId}
-                onChange={(e) => handleProductChange(e.target.value)}
-                options={products.map((p) => ({
-                  label: `${p.name} (${p.interestRatePA}% P.A. • ${p.maxLtvPercent}% Loan-to-Value (LTV))`,
-                  value: p.id,
-                }))}
-              />
-            </div>
-
-            {selectedProduct && (
-              <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-950 flex flex-wrap items-center gap-4">
-                <span>
-                  <strong>Max Loan-to-Value (LTV):</strong> {selectedProduct.maxLtvPercent}%
-                </span>
-                <span>
-                  <strong>Amount Limit:</strong> {formatINR(selectedProduct.minAmount)} –{" "}
-                  {formatINR(selectedProduct.maxAmount)}
-                </span>
-                <span>
-                  <strong>Tenure Range:</strong> {selectedProduct.minTenureMonths} –{" "}
-                  {selectedProduct.maxTenureMonths} Months
-                </span>
-                <span>
-                  <strong>Allowed Purities:</strong> {selectedProduct.allowedPurities}
-                </span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
                 label="Ornament Description *"
                 placeholder="e.g. 2 Gold Bangles"
                 value={form.ornamentSummary}
                 onChange={(e) => setForm({ ...form, ornamentSummary: e.target.value })}
+                required
               />
               <Input
                 label="Gross Weight (grams) *"
                 type="number"
                 step="0.1"
+                min="1"
                 placeholder="e.g. 25.5"
                 value={form.grossWeightGrams}
                 onChange={(e) => setForm({ ...form, grossWeightGrams: e.target.value })}
+                required
               />
               <Select
                 label="Gold Purity *"
                 value={form.purity}
-                onChange={(e) => setForm({ ...form, purity: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, purity: e.target.value as "24K" | "22K" | "20K" | "18K" })
+                }
                 options={[
                   { label: "22K (Standard)", value: "22K" },
                   { label: "24K (999)", value: "24K" },
+                  { label: "20K", value: "20K" },
                   { label: "18K", value: "18K" },
                 ]}
               />
               <Input
                 label="Requested Loan Amount (₹) *"
                 type="number"
+                min="1000"
                 placeholder="e.g. 150000"
                 value={form.requestedAmount}
                 onChange={(e) => setForm({ ...form, requestedAmount: e.target.value })}
+                helperText={
+                  weightNum > 0
+                    ? `Estimated Market Value: ${formatINR(estimatedMarketValue)} • Max Eligible (${maxLtvPercent}% LTV): ${formatINR(maxEligibleAmount)}`
+                    : "Enter ornament weight to preview max eligible LTV amount"
+                }
+                required
               />
               <Input
                 label="Interest Rate (% P.A.)"
-                value={form.interestRatePA}
+                value={`${interestRatePA}% (${baseMonthlyRate}% / month)`}
                 disabled
-                helperText="Auto-loaded from selected Gold Loan product"
-              />
-              <Input
-                label="Tenure (Months) *"
-                type="number"
-                min={selectedProduct?.minTenureMonths || 1}
-                max={selectedProduct?.maxTenureMonths || 60}
-                value={form.tenureMonths}
-                onChange={(e) => setForm({ ...form, tenureMonths: e.target.value })}
+                helperText="Configured via Gold Loan Config"
               />
             </div>
 
@@ -209,8 +237,8 @@ export default function ApplyGoldLoanPage() {
               <Button type="button" variant="outline" onClick={() => router.push("/gold-loans")}>
                 Cancel
               </Button>
-              <Button type="submit" icon={<CheckCircle2 className="h-4 w-4" />}>
-                Save Application UI
+              <Button type="submit" disabled={isSubmitting} icon={<CheckCircle2 className="h-4 w-4" />}>
+                {isSubmitting ? "Submitting..." : "Submit Gold Loan Application"}
               </Button>
             </div>
           </Card>

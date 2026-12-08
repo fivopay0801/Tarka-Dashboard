@@ -1,70 +1,161 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowLeftRight,
+  CheckCircle2,
   Coins,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   Landmark,
   PieChart,
   Plus,
   User,
+  XCircle,
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Badge, Breadcrumbs, Button, Card, FdCertificateModal, ShareCertificateModal, Table, Tabs, useToast, type TableColumn } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { MOCK_CUSTOMERS, MOCK_FDS, MOCK_GOLD_LOANS, MOCK_LEDGER, MOCK_SHARES } from "@/lib/mockData";
 import { exportFdCertificatePdf, exportShareCertificatePdf } from "@/lib/reportExport";
+import {
+  mapBackendFd,
+  mapBackendGoldLoan,
+  mapBackendLedgerEntry,
+  mapBackendSharePurchase,
+  mapMemberToCustomer,
+  tarkaApi,
+  type BackendMember,
+} from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { FixedDepositRecord, GoldLoanRecord, LedgerEntryRecord, SharePurchaseRecord } from "@/types";
+import type { CustomerRecord, FixedDepositRecord, GoldLoanRecord, LedgerEntryRecord, SharePurchaseRecord } from "@/types";
 
 export default function CustomerDetailPage() {
   const params = useParams<{ id: string }>();
+  const { isBackendSession } = useAuth();
   const { t } = useLanguage();
   const { addToast } = useToast();
-  const initial = MOCK_CUSTOMERS.find((c) => c.id === params.id) || MOCK_CUSTOMERS[0];
+  const [customer, setCustomer] = useState<CustomerRecord | null>(null);
+  const [backendMember, setBackendMember] = useState<BackendMember | null>(null);
+  const [backendLedger, setBackendLedger] = useState<LedgerEntryRecord[]>([]);
+  const [isLoadingMember, setIsLoadingMember] = useState(true);
+  const [isUpdatingKyc, setIsUpdatingKyc] = useState(false);
   const [previewCert, setPreviewCert] = useState<SharePurchaseRecord | null>(null);
   const [previewFd, setPreviewFd] = useState<FixedDepositRecord | null>(null);
 
-  const initials = initial.fullName
-    .split(" ")
-    .map((n) => n[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
+  useEffect(() => {
+    if (!isBackendSession) {
+      setCustomer(null);
+      setBackendMember(null);
+      setBackendLedger([]);
+      setIsLoadingMember(false);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingMember(true);
+    Promise.all([
+      tarkaApi.getMemberById(params.id),
+      tarkaApi.getLedger().catch(() => null),
+    ])
+      .then(([m, ledgerRes]) => {
+        if (!cancelled) {
+          setBackendMember(m);
+          setCustomer(mapMemberToCustomer(m));
+          if (ledgerRes?.entries) {
+            setBackendLedger(ledgerRes.entries.map(mapBackendLedgerEntry));
+          }
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load member profile",
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingMember(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, params.id, addToast]);
 
-  const memberDeposits = useMemo(
-    () => MOCK_FDS.filter((f) => f.memberId === initial.memberId),
-    [initial.memberId]
-  );
+  const handleKycDecision = async (status: "verified" | "rejected") => {
+    if (!isBackendSession || isUpdatingKyc) return;
+    setIsUpdatingKyc(true);
+    try {
+      await tarkaApi.updateMemberKyc(
+        params.id,
+        status,
+        status === "rejected" ? "KYC documents rejected by society reviewer" : undefined
+      );
+      const refreshed = await tarkaApi.getMemberById(params.id);
+      setBackendMember(refreshed);
+      setCustomer(mapMemberToCustomer(refreshed));
+      addToast({
+        type: status === "verified" ? "success" : "info",
+        message: `Member KYC marked as ${status}`,
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to update KYC status",
+      });
+    } finally {
+      setIsUpdatingKyc(false);
+    }
+  };
 
-  const memberLoans = useMemo(
-    () => MOCK_GOLD_LOANS.filter((g) => g.memberId === initial.memberId),
-    [initial.memberId]
-  );
+  const memberDeposits = useMemo(() => {
+    if (!customer || !backendMember?.fixed_deposits) return [];
+    return backendMember.fixed_deposits.map((fd) => ({
+      ...mapBackendFd(fd),
+      memberId: customer.memberId,
+      memberName: customer.fullName,
+    }));
+  }, [backendMember, customer]);
 
-  const memberShares = useMemo(
-    () => MOCK_SHARES.filter((s) => s.memberId === initial.memberId),
-    [initial.memberId]
-  );
+  const memberLoans = useMemo(() => {
+    if (!customer || !backendMember?.gold_loans) return [];
+    return backendMember.gold_loans.map((g) => ({
+      ...mapBackendGoldLoan(g),
+      memberId: customer.memberId,
+      memberName: customer.fullName,
+      phone: customer.phone,
+    }));
+  }, [backendMember, customer]);
+
+  const memberShares = useMemo(() => {
+    if (!customer || !backendMember?.share_purchases) return [];
+    return backendMember.share_purchases.map((s) => ({
+      ...mapBackendSharePurchase(s),
+      memberId: customer.memberId,
+      memberName: customer.fullName,
+    }));
+  }, [backendMember, customer]);
 
   const memberTransactions = useMemo(() => {
+    if (!customer) return [];
     const accountRefs = new Set([
+      customer.memberId,
       ...memberDeposits.map((f) => f.fdNumber),
       ...memberLoans.map((l) => l.loanNo),
       ...memberShares.map((s) => s.certificateNo),
     ]);
-    return MOCK_LEDGER.filter(
+    return backendLedger.filter(
       (entry) =>
-        entry.particulars.toLowerCase().includes(initial.fullName.toLowerCase()) ||
+        entry.particulars.toLowerCase().includes(customer.fullName.toLowerCase()) ||
+        entry.particulars.includes(customer.memberId) ||
         accountRefs.has(entry.subLedger)
     );
-  }, [initial.fullName, memberDeposits, memberLoans, memberShares]);
+  }, [backendLedger, customer, memberDeposits, memberLoans, memberShares]);
 
   const txColumns: TableColumn<LedgerEntryRecord>[] = [
     {
@@ -229,6 +320,32 @@ export default function CustomerDetailPage() {
 
   const totalSharesValue = memberShares.reduce((sum, s) => sum + s.totalAmount, 0);
 
+  if (!customer) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-4">
+          <Link
+            href="/customers"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-primary-700 hover:underline"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Members
+          </Link>
+          <Card className="rounded-2xl p-8 text-center text-sm text-neutral-600">
+            {isLoadingMember ? "Loading member profile..." : "Member record not found."}
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  const initials = customer.fullName
+    .split(" ")
+    .map((n) => n[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
   return (
     <DashboardLayout>
       <div className="space-y-5">
@@ -243,33 +360,57 @@ export default function CustomerDetailPage() {
                 items={[
                   { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
                   { label: t("customers.title", "Customers & KYC"), href: "/customers" },
-                  { label: initial.memberId },
+                  { label: customer.memberId },
                 ]}
               />
               <div className="flex items-center gap-3 flex-wrap">
-                <h1 className="text-2xl font-extrabold text-white">{initial.fullName}</h1>
+                <h1 className="text-2xl font-extrabold text-white">{customer.fullName}</h1>
                 <Badge
                   dot
-                  variant={initial.kycStatus === "Verified" ? "success" : initial.kycStatus === "Pending" ? "warning" : "error"}
+                  variant={customer.kycStatus === "Verified" ? "success" : customer.kycStatus === "Pending" ? "warning" : "error"}
                 >
-                  KYC: {initial.kycStatus}
+                  KYC: {customer.kycStatus}
                 </Badge>
               </div>
               <p className="text-sm text-blue-100">
-                {initial.memberId} • {initial.phone} • Joined {formatDateIN(initial.joinedAt)}
+                {customer.memberId} • {customer.phone} • Joined {formatDateIN(customer.joinedAt)}
               </p>
             </div>
           </div>
 
-          <Link href="/customers" className="shrink-0">
-            <Button
-              size="sm"
-              className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
-              icon={<ArrowLeft className="h-4 w-4" />}
-            >
-              Back to Members
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isBackendSession && (
+              <>
+                <Button
+                  size="sm"
+                  variant="success"
+                  disabled={isUpdatingKyc || customer.kycStatus === "Verified"}
+                  icon={<CheckCircle2 className="h-4 w-4" />}
+                  onClick={() => handleKycDecision("verified")}
+                >
+                  Verify KYC
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={isUpdatingKyc || customer.kycStatus === "Rejected"}
+                  icon={<XCircle className="h-4 w-4" />}
+                  onClick={() => handleKycDecision("rejected")}
+                >
+                  Reject KYC
+                </Button>
+              </>
+            )}
+            <Link href="/customers" className="shrink-0">
+              <Button
+                size="sm"
+                className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
+                icon={<ArrowLeft className="h-4 w-4" />}
+              >
+                Back to Members
+              </Button>
+            </Link>
+          </div>
         </div>
 
         {/* Tabbed Member 360 View */}
@@ -290,61 +431,83 @@ export default function CustomerDetailPage() {
                       <dl className="space-y-2.5 text-sm">
                         <div className="flex justify-between gap-2">
                           <dt className="text-neutral-500">Member ID</dt>
-                          <dd className="font-mono text-xs font-bold text-primary-700">{initial.memberId}</dd>
+                          <dd className="font-mono text-xs font-bold text-primary-700">{customer.memberId}</dd>
                         </div>
                         <div className="flex justify-between gap-2">
                           <dt className="text-neutral-500">Phone</dt>
-                          <dd className="font-semibold">{initial.phone}</dd>
+                          <dd className="font-semibold">{customer.phone}</dd>
                         </div>
                         <div className="flex justify-between gap-2">
                           <dt className="text-neutral-500">Email</dt>
-                          <dd className="font-semibold truncate">{initial.email}</dd>
+                          <dd className="font-semibold truncate">{customer.email}</dd>
                         </div>
                         <div className="flex justify-between gap-2">
                           <dt className="text-neutral-500">Aadhaar</dt>
-                          <dd className="font-mono text-xs font-semibold">{initial.aadhaarMasked}</dd>
+                          <dd className="font-mono text-xs font-semibold">{customer.aadhaarMasked}</dd>
                         </div>
                         <div className="flex justify-between gap-2">
                           <dt className="text-neutral-500">PAN</dt>
-                          <dd className="font-mono text-xs font-semibold">{initial.panMasked}</dd>
+                          <dd className="font-mono text-xs font-semibold">{customer.panMasked}</dd>
                         </div>
                         <div className="flex justify-between gap-2">
                           <dt className="text-neutral-500">Office</dt>
-                          <dd className="font-semibold">{initial.branch}</dd>
+                          <dd className="font-semibold">{customer.branch}</dd>
                         </div>
                         <div className="pt-2 border-t border-border-light">
                           <dt className="text-neutral-500 text-xs">Address</dt>
-                          <dd className="font-medium mt-0.5">{initial.address}</dd>
+                          <dd className="font-medium mt-0.5">{customer.address}</dd>
                         </div>
                       </dl>
                     </div>
 
                     <div className="lg:col-span-2 rounded-2xl border border-border-light p-5 space-y-4">
                       <h2 className="text-base font-bold text-neutral-900">
-                        {t("customers.kycChecklist", "KYC Documents Checklist (UI Preview)")}
+                        {t("customers.kycChecklist", "KYC Documents Checklist")}
                       </h2>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {[
-                          { name: "Aadhaar Card Front & Back", tint: "bg-blue-50/70 border-blue-200/80" },
-                          { name: "PAN Card Copy", tint: "bg-violet-50/70 border-violet-200/80" },
-                          { name: "Passport Photo", tint: "bg-emerald-50/70 border-emerald-200/80" },
-                          { name: "Address / Electricity Bill", tint: "bg-amber-50/70 border-amber-200/80" },
+                          {
+                            name: "Aadhaar Document",
+                            url: backendMember?.aadhar_url || null,
+                            tint: "bg-blue-50/70 border-blue-200/80",
+                          },
+                          {
+                            name: "PAN Card Copy",
+                            url: backendMember?.pan_url || null,
+                            tint: "bg-violet-50/70 border-violet-200/80",
+                          },
+                          { name: "Passport Photo", url: null, tint: "bg-emerald-50/70 border-emerald-200/80" },
+                          { name: "Address / Electricity Bill", url: null, tint: "bg-amber-50/70 border-amber-200/80" },
                         ].map((doc) => (
                           <div
                             key={doc.name}
                             className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${doc.tint}`}
                           >
-                            <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
                               <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center shadow-2xs shrink-0">
                                 <FileText className="h-4 w-4 text-primary-700" />
                               </div>
-                              <div>
-                                <p className="text-sm font-bold text-neutral-900">{doc.name}</p>
-                                <p className="text-xs text-neutral-500">Sample document preview</p>
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold text-neutral-900 truncate">{doc.name}</p>
+                                {doc.url ? (
+                                  <a
+                                    href={doc.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary-700 hover:underline"
+                                  >
+                                    <span>View Uploaded File</span>
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                ) : (
+                                  <p className="text-xs text-neutral-500">
+                                    {isBackendSession ? "Not uploaded" : "Sample document preview"}
+                                  </p>
+                                )}
                               </div>
                             </div>
-                            <Badge variant={initial.kycStatus === "Verified" ? "success" : "neutral"}>
-                              {initial.kycStatus === "Verified" ? "Checked" : "Preview"}
+                            <Badge variant={doc.url || customer.kycStatus === "Verified" ? "success" : "neutral"}>
+                              {doc.url ? "Uploaded" : customer.kycStatus === "Verified" ? "Checked" : "Pending"}
                             </Badge>
                           </div>
                         ))}
@@ -362,7 +525,7 @@ export default function CustomerDetailPage() {
                   <div className="space-y-4 pt-2">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs text-neutral-500">
-                        Ledger & payment entries linked to {initial.fullName}
+                        Ledger & payment entries linked to {customer.fullName}
                       </p>
                       <div className="flex items-center gap-2">
                         <Badge variant="success">
@@ -400,7 +563,7 @@ export default function CustomerDetailPage() {
                   <div className="space-y-4 pt-2">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs text-neutral-500">
-                        Fixed Deposit (FD) accounts held by {initial.fullName}
+                        Fixed Deposit (FD) accounts held by {customer.fullName}
                       </p>
                       <Link href="/deposits/add">
                         <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />}>
@@ -425,7 +588,7 @@ export default function CustomerDetailPage() {
                   <div className="space-y-4 pt-2">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="text-xs text-neutral-500">
-                        Gold Loan accounts & monthly P.A. interest summary for {initial.fullName}
+                        Gold Loan accounts & monthly P.A. interest summary for {customer.fullName}
                       </p>
                       <Link href="/gold-loans/apply">
                         <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />}>
@@ -450,7 +613,7 @@ export default function CustomerDetailPage() {
                   <div className="space-y-4 pt-2">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
-                        <Badge variant="primary">Shares Held: {initial.sharesCount}</Badge>
+                        <Badge variant="primary">Shares Held: {customer.sharesCount}</Badge>
                         <Badge variant="success">Total Value: {formatINR(totalSharesValue)}</Badge>
                       </div>
                       <Link href="/shares">

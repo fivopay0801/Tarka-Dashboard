@@ -1,38 +1,167 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { Search, ShieldCheck, UserCheck, UserPlus, Users } from "lucide-react";
+import { CheckCircle2, Pencil, Power, Search, ShieldCheck, UserCheck, UserPlus, Users } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Badge, Breadcrumbs, Button, Card, Input, Select, Table, type TableColumn } from "@/components/ui";
+import {
+  Badge,
+  Breadcrumbs,
+  Button,
+  Card,
+  Input,
+  Modal,
+  Select,
+  Table,
+  useToast,
+  type TableColumn,
+} from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { MOCK_EMPLOYEES } from "@/lib/mockData";
+import { mapBackendEmployee, mapFrontendRoleToBackend, tarkaApi } from "@/services/tarkaApi";
 import { formatDateIN } from "@/lib/utils";
 import type { EmployeeRecord } from "@/types";
 
-const EMPLOYEES_STORAGE_KEY = "tarka_employees_v1";
-
 export default function EmployeesPage() {
   const { t } = useLanguage();
-  const { roles } = useAuth();
-  const [employees, setEmployees] = useState<EmployeeRecord[]>(MOCK_EMPLOYEES);
+  const { addToast } = useToast();
+  const { roles, isBackendSession, can } = useAuth();
+  const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("ALL");
 
+  const [editingEmployee, setEditingEmployee] = useState<EmployeeRecord | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [editForm, setEditForm] = useState({
+    fullName: "",
+    phone: "",
+    role: "branch_manager",
+    department: "Society Operations",
+    designation: "",
+    employmentType: "Full-Time" as "Full-Time" | "Contract",
+    isActive: true,
+  });
+
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(EMPLOYEES_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setEmployees(parsed);
-        }
-      }
-    } catch {
-      // fallback to defaults
+    if (!isBackendSession) return;
+    let cancelled = false;
+    tarkaApi
+      .getEmployees()
+      .then((rows) => {
+        if (!cancelled) setEmployees(rows.map(mapBackendEmployee));
+      })
+      .catch(() => {
+        // ignore or keep current list if forbidden for non-permitted role
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession]);
+
+  const canManageEmployees = can("employees:create");
+  const assignableRoles = roles.filter((r) => r.id !== "admin");
+
+  const openEditModal = (emp: EmployeeRecord) => {
+    setEditingEmployee(emp);
+    setEditForm({
+      fullName: emp.fullName,
+      phone: emp.phone === "—" ? "" : emp.phone,
+      role: emp.role,
+      department: emp.department || "Society Operations",
+      designation: emp.designation || "",
+      employmentType: emp.employmentType || "Full-Time",
+      isActive: emp.status === "Active",
+    });
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEmployee || isSaving) return;
+
+    if (!editForm.fullName.trim()) {
+      addToast({ type: "error", message: "Staff name is required" });
+      return;
     }
-  }, []);
+
+    if (isBackendSession) {
+      setIsSaving(true);
+      try {
+        const updated = await tarkaApi.updateEmployee(editingEmployee.id, {
+          name: editForm.fullName.trim(),
+          phone: editForm.phone.trim() || null,
+          role: mapFrontendRoleToBackend(editForm.role),
+          is_active: editForm.isActive,
+          metadata: {
+            department: editForm.department,
+            designation: editForm.designation.trim() || editForm.role,
+            employmentType: editForm.employmentType,
+            dateOfJoining: editingEmployee.dateOfJoining,
+            privileges: editingEmployee.privileges,
+          },
+        });
+        const mapped = mapBackendEmployee(updated);
+        setEmployees((prev) => prev.map((emp) => (emp.id === mapped.id ? mapped : emp)));
+        setEditingEmployee(null);
+        addToast({ type: "success", message: `Updated ${mapped.fullName}` });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to update employee",
+        });
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
+
+    const nextList: EmployeeRecord[] = employees.map((emp) =>
+      emp.id === editingEmployee.id
+        ? {
+            ...emp,
+            fullName: editForm.fullName.trim(),
+            phone: editForm.phone.trim() || "—",
+            role: editForm.role,
+            department: editForm.department,
+            designation: editForm.designation.trim() || emp.designation,
+            employmentType: editForm.employmentType,
+            status: editForm.isActive ? "Active" : "On Leave",
+          }
+        : emp
+    );
+    setEmployees(nextList);
+    setEditingEmployee(null);
+    addToast({ type: "success", message: "Employee updated" });
+  };
+
+  const handleToggleActive = async (emp: EmployeeRecord) => {
+    const currentlyActive = emp.status === "Active";
+    if (isBackendSession) {
+      try {
+        const updated = currentlyActive
+          ? await tarkaApi.deactivateEmployee(emp.id)
+          : await tarkaApi.updateEmployee(emp.id, { is_active: true });
+        const mapped = mapBackendEmployee(updated);
+        setEmployees((prev) => prev.map((item) => (item.id === mapped.id ? mapped : item)));
+        addToast({
+          type: currentlyActive ? "info" : "success",
+          message: currentlyActive
+            ? `${mapped.fullName} deactivated`
+            : `${mapped.fullName} reactivated`,
+        });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to update employee status",
+        });
+      }
+      return;
+    }
+
+    const nextList: EmployeeRecord[] = employees.map((item) =>
+      item.id === emp.id ? { ...item, status: currentlyActive ? "On Leave" : "Active" } : item
+    );
+    setEmployees(nextList);
+  };
 
   const filtered = employees.filter((emp) => {
     const matchesSearch =
@@ -87,8 +216,49 @@ export default function EmployeesPage() {
     {
       key: "status",
       header: "Status",
-      render: (v) => <Badge dot variant={v === "Active" ? "success" : "warning"}>{String(v)}</Badge>,
+      render: (v) => (
+        <Badge dot variant={v === "Active" ? "success" : "warning"}>
+          {v === "Active" ? "Active" : "Inactive"}
+        </Badge>
+      ),
     },
+    ...(canManageEmployees
+      ? [
+          {
+            key: "id" as const,
+            header: "Actions",
+            render: (_: unknown, row: EmployeeRecord) => {
+              const active = row.status === "Active";
+              return (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    title="Edit Staff Details"
+                    aria-label={`Edit ${row.fullName}`}
+                    onClick={() => openEditModal(row)}
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors cursor-pointer"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    title={active ? "Deactivate Employee" : "Reactivate Employee"}
+                    aria-label={active ? `Deactivate ${row.fullName}` : `Reactivate ${row.fullName}`}
+                    onClick={() => handleToggleActive(row)}
+                    className={`inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors cursor-pointer ${
+                      active
+                        ? "bg-rose-50 text-rose-700 hover:bg-rose-100"
+                        : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                    }`}
+                  >
+                    <Power className="h-4 w-4" />
+                  </button>
+                </div>
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   const kpis = [
@@ -134,14 +304,16 @@ export default function EmployeesPage() {
               Society staff directory with Society Admin, Society Manager, and custom RBAC roles.
             </p>
           </div>
-          <Link href="/employees/add">
-            <Button
-              className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
-              icon={<UserPlus className="h-4 w-4" />}
-            >
-              {t("employees.addEmployee", "Add Employee")}
-            </Button>
-          </Link>
+          {canManageEmployees && (
+            <Link href="/employees/add">
+              <Button
+                className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
+                icon={<UserPlus className="h-4 w-4" />}
+              >
+                {t("employees.addEmployee", "Add Employee")}
+              </Button>
+            </Link>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -184,6 +356,100 @@ export default function EmployeesPage() {
         </Card>
 
         <Table data={filtered} columns={columns} />
+
+        {/* Edit Employee Modal */}
+        <Modal
+          isOpen={!!editingEmployee}
+          onClose={() => {
+            if (!isSaving) setEditingEmployee(null);
+          }}
+          title={editingEmployee ? `Edit Staff — ${editingEmployee.fullName}` : "Edit Staff"}
+          subtitle={editingEmployee ? `${editingEmployee.employeeId} • ${editingEmployee.email}` : ""}
+          icon={<Pencil className="h-5 w-5" />}
+          size="md"
+          footer={
+            <>
+              <Button variant="outline" disabled={isSaving} onClick={() => setEditingEmployee(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="edit-employee-form"
+                disabled={isSaving}
+                icon={<CheckCircle2 className="h-4 w-4" />}
+              >
+                {isSaving ? "Saving..." : "Save Changes"}
+              </Button>
+            </>
+          }
+        >
+          <form id="edit-employee-form" onSubmit={handleSaveEdit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <Input
+                label="Full Name *"
+                value={editForm.fullName}
+                onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                required
+              />
+              <Input
+                label="Phone"
+                value={editForm.phone}
+                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+              />
+              <Select
+                label="Assigned Role *"
+                value={editForm.role}
+                onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
+                options={assignableRoles.map((r) => ({
+                  label: r.isSystem ? r.label : `${r.label} (Custom)`,
+                  value: r.id,
+                }))}
+              />
+              <Select
+                label="Department"
+                value={editForm.department}
+                onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
+                options={[
+                  { label: "Administration", value: "Administration" },
+                  { label: "Society Operations", value: "Society Operations" },
+                  { label: "Loans & Gold Appraisal", value: "Loans" },
+                  { label: "Accounts & Ledger", value: "Accounts" },
+                ]}
+              />
+              <Input
+                label="Designation"
+                value={editForm.designation}
+                onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}
+              />
+              <Select
+                label="Employment Type"
+                value={editForm.employmentType}
+                onChange={(e) =>
+                  setEditForm({
+                    ...editForm,
+                    employmentType: e.target.value as "Full-Time" | "Contract",
+                  })
+                }
+                options={[
+                  { label: "Full-Time", value: "Full-Time" },
+                  { label: "Contract", value: "Contract" },
+                ]}
+              />
+            </div>
+
+            <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border-light bg-neutral-50 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editForm.isActive}
+                onChange={(e) => setEditForm({ ...editForm, isActive: e.target.checked })}
+                className="h-4 w-4 rounded text-primary-600"
+              />
+              <span className="text-xs font-bold text-neutral-800">
+                Account Active (allow staff login)
+              </span>
+            </label>
+          </form>
+        </Modal>
       </div>
     </DashboardLayout>
   );

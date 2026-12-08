@@ -205,8 +205,8 @@ export const RBAC_SCREEN_GROUPS: RbacScreenGroup[] = [
     route: "/gold-loans",
     viewPermission: "gold_loans:view",
     items: [
-      { permission: "gold_loans:view", label: "View Gold Loans, Schemes & Live Rates", kind: "view" },
-      { permission: "gold_loans:create", label: "Apply Loan, Add Products & Edit Gold Rate", kind: "action" },
+      { permission: "gold_loans:view", label: "View Gold Loans & Live Rates", kind: "view" },
+      { permission: "gold_loans:create", label: "Apply Loan, Review & Edit Gold Rate", kind: "action" },
       { permission: "gold_loans:emi", label: "Collect EMI & Principal Repayments", kind: "action" },
     ],
   },
@@ -217,7 +217,7 @@ export const RBAC_SCREEN_GROUPS: RbacScreenGroup[] = [
     viewPermission: "disbursements:view",
     items: [
       { permission: "disbursements:view", label: "View Pending Disbursement Queue & History", kind: "view" },
-      { permission: "disbursements:process", label: "Disburse Loans via IMPS / NEFT / RTGS / UPI / Cash", kind: "action" },
+      { permission: "disbursements:process", label: "Record Loan Disbursement (To Whom, Amount, Txn ID)", kind: "action" },
     ],
   },
   {

@@ -8,11 +8,11 @@ import { useLanguage } from "@/context/LanguageContext";
 import type { ActiveRole } from "@/types";
 
 export function RoleSwitcher() {
-  const { user, roles, switchRole } = useAuth();
+  const { user, roles, switchRole, isBackendSession, isDemoModeEnabled } = useAuth();
   const { t } = useLanguage();
   const { addToast } = useToast();
 
-  if (!user) return null;
+  if (!user || isBackendSession || !isDemoModeEnabled) return null;
 
   const handleChange = (roleId: ActiveRole) => {
     switchRole(roleId);

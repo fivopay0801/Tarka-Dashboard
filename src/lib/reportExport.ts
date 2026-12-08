@@ -416,39 +416,29 @@ export async function exportFdCertificatePdf(fd: FixedDepositRecord) {
 }
 
 export async function exportDisbursementVoucherPdf(disb: LoanDisbursementRecord) {
-  const destination =
-    disb.payoutMethod === "UPI"
-      ? disb.upiId || "-"
-      : disb.payoutMethod === "Cash"
-      ? "Cash Counter"
-      : disb.payoutMethod === "Cheque"
-      ? `Cheque ${disb.chequeNumber || "-"}`
-      : disb.accountNumber
-      ? `A/c ${disb.accountNumber} (${disb.ifscCode || "-"})`
-      : "-";
+  const paidTo = disb.paidToName || disb.accountHolderName || disb.memberName;
+  const amountPaid = disb.disbursedAmount ?? disb.netDisbursementAmount;
 
   await exportCertificatePdf({
-    bannerTitle: "LOAN DISBURSEMENT VOUCHER",
-    statement: `This is to confirm that net amount Rs. ${disb.netDisbursementAmount.toLocaleString("en-IN")} (Sanctioned Rs. ${disb.sanctionedAmount.toLocaleString("en-IN")} less fee Rs. ${disb.processingFee.toLocaleString("en-IN")}) for Loan ${disb.loanNo} has been disbursed to ${disb.memberName} (${disb.memberId}) via ${disb.payoutMethod || "Bank Transfer"}.`,
+    bannerTitle: "LOAN DISBURSEMENT RECORD VOUCHER",
+    statement: `This is to confirm that Rs. ${amountPaid.toLocaleString("en-IN")} (Sanctioned Rs. ${disb.sanctionedAmount.toLocaleString("en-IN")} less fee Rs. ${disb.processingFee.toLocaleString("en-IN")}) for Loan ${disb.loanNo} was recorded as paid to ${paidTo} (${disb.memberId}) via ${disb.payoutMethod || "Bank Transfer"} (Txn ID: ${disb.utrReference || "-"}).`,
     tableHeaders: [
       "Loan No",
       "Member",
-      "Scheme",
+      "Paid To",
       "Sanctioned",
-      "Net Disbursed",
-      "Method",
-      "Destination",
-      "UTR / Ref",
-      "Disbursed By",
+      "Amount Paid",
+      "Mode",
+      "Transaction ID",
+      "Recorded By",
     ],
     tableRow: [
       disb.loanNo,
       `${disb.memberName} (${disb.memberId})`,
-      disb.schemeName,
+      paidTo,
       `Rs. ${disb.sanctionedAmount.toLocaleString("en-IN")}`,
-      `Rs. ${disb.netDisbursementAmount.toLocaleString("en-IN")}`,
+      `Rs. ${amountPaid.toLocaleString("en-IN")}`,
       disb.payoutMethod || "-",
-      destination,
       disb.utrReference || "-",
       disb.disbursedBy || "-",
     ],

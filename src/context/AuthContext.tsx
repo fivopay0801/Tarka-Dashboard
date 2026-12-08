@@ -12,7 +12,21 @@ import {
   ROLE_DEFINITIONS,
   type RoleDefinition,
 } from "@/lib/rbac";
-import type { ActiveRole, AuthUser, Permission } from "@/types";
+import type { ActiveRole, AuthUser, BuiltInRole, Permission } from "@/types";
+import {
+  AUTH_USER_KEY,
+  clearAuthToken,
+  getAuthToken,
+  setAuthToken,
+  UNAUTHORIZED_EVENT,
+} from "@/services/api";
+import {
+  mapBackendRbacRole,
+  mapDirectorToAuthUser,
+  mapEmployeeToAuthUser,
+  mapFrontendRoleToBackend,
+  tarkaApi,
+} from "@/services/tarkaApi";
 
 export interface CreateRoleInput {
   label: string;
@@ -20,26 +34,40 @@ export interface CreateRoleInput {
   initialPermissions: Permission[];
 }
 
+export interface RbacActionResult {
+  ok: boolean;
+  error?: string;
+  role?: RoleDefinition;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
+  isBackendSession: boolean;
+  isDemoModeEnabled: boolean;
   roles: RoleDefinition[];
   rolePermissions: Record<string, Permission[]>;
+  loginWithBackend: (
+    email: string,
+    password: string,
+    roleHint: BuiltInRole
+  ) => Promise<{ ok: boolean; error?: string }>;
   loginAsRole: (role: ActiveRole) => void;
   switchRole: (role: ActiveRole) => void;
   logout: () => void;
   can: (permission: Permission) => boolean;
   canVisit: (pathname: string) => boolean;
-  togglePermission: (role: ActiveRole, permission: Permission) => void;
-  setAllRolePermissions: (next: Record<string, Permission[]>) => void;
-  createRole: (input: CreateRoleInput) => { ok: boolean; error?: string; role?: RoleDefinition };
-  deleteRole: (roleId: ActiveRole) => void;
-  resetRbacDefaults: () => void;
+  refreshRbac: () => Promise<void>;
+  togglePermission: (role: ActiveRole, permission: Permission) => Promise<RbacActionResult>;
+  setAllRolePermissions: (next: Record<string, Permission[]>) => Promise<RbacActionResult>;
+  createRole: (input: CreateRoleInput) => Promise<RbacActionResult>;
+  deleteRole: (roleId: ActiveRole) => Promise<RbacActionResult>;
+  resetRbacDefaults: () => Promise<RbacActionResult>;
 }
 
-const STORAGE_KEY = "tarka_demo_role";
-const RBAC_STORAGE_KEY = "tarka_rbac_matrix_v1";
-const CUSTOM_ROLES_STORAGE_KEY = "tarka_custom_roles_v1";
+const IS_DEMO_MODE_ENABLED =
+  process.env.NODE_ENV !== "production" &&
+  process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === "true";
 
 const DEFAULT_ROLES: RoleDefinition[] = [
   ROLE_DEFINITIONS.admin,
@@ -47,21 +75,27 @@ const DEFAULT_ROLES: RoleDefinition[] = [
   ROLE_DEFINITIONS.cashier,
 ];
 
+const okResult: RbacActionResult = { ok: true };
+
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   isLoading: true,
+  isBackendSession: false,
+  isDemoModeEnabled: false,
   roles: DEFAULT_ROLES,
   rolePermissions: getDefaultRolePermissions(),
+  loginWithBackend: async () => ({ ok: false }),
   loginAsRole: () => {},
   switchRole: () => {},
   logout: () => {},
   can: () => false,
   canVisit: () => false,
-  togglePermission: () => {},
-  setAllRolePermissions: () => {},
-  createRole: () => ({ ok: false }),
-  deleteRole: () => {},
-  resetRbacDefaults: () => {},
+  refreshRbac: async () => {},
+  togglePermission: async () => ({ ok: false }),
+  setAllRolePermissions: async () => ({ ok: false }),
+  createRole: async () => ({ ok: false }),
+  deleteRole: async () => ({ ok: false }),
+  resetRbacDefaults: async () => ({ ok: false }),
 });
 
 function toRoleSlug(name: string): string {
@@ -72,125 +106,143 @@ function toRoleSlug(name: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+function buildMatrixFromRoles(roleDefs: RoleDefinition[]): Record<string, Permission[]> {
+  return Object.fromEntries(roleDefs.map((r) => [r.id, r.permissions]));
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [customRoles, setCustomRoles] = useState<RoleDefinition[]>([]);
+  const [isBackendSession, setIsBackendSession] = useState(false);
+  const [roles, setRoles] = useState<RoleDefinition[]>(DEFAULT_ROLES);
   const [rolePermissions, setRolePermissions] = useState<Record<string, Permission[]>>(
     getDefaultRolePermissions
   );
 
-  const roles = useMemo(() => [...DEFAULT_ROLES, ...customRoles], [customRoles]);
-
-  useEffect(() => {
-    let loadedCustom: RoleDefinition[] = [];
-    try {
-      const savedCustom = localStorage.getItem(CUSTOM_ROLES_STORAGE_KEY);
-      if (savedCustom) {
-        const parsedCustom = JSON.parse(savedCustom);
-        if (Array.isArray(parsedCustom)) {
-          loadedCustom = parsedCustom.filter(
-            (r): r is RoleDefinition =>
-              Boolean(
-                r &&
-                  typeof r.id === "string" &&
-                  typeof r.label === "string" &&
-                  r.id !== "admin" &&
-                  r.id !== "branch_manager" &&
-                  r.id !== "cashier"
-              )
-          );
-          setCustomRoles(loadedCustom);
-        }
-      }
-    } catch {
-      // ignore invalid custom roles
-    }
-
-    const allAvailableRoles = [...DEFAULT_ROLES, ...loadedCustom];
-
-    const validSet = new Set<Permission>(ALL_PERMISSIONS);
-    const filterValid = (perms: Permission[]) => perms.filter((p) => validSet.has(p));
-
-    try {
-      const savedMatrix = localStorage.getItem(RBAC_STORAGE_KEY);
-      const defaults = getDefaultRolePermissions();
-      if (savedMatrix) {
-        const parsed = JSON.parse(savedMatrix) as Record<string, Permission[]>;
-        const nextMatrix: Record<string, Permission[]> = {
-          ...defaults,
-          ...Object.fromEntries(
-            Object.entries(parsed).map(([k, v]) => [k, Array.isArray(v) ? filterValid(v) : []])
-          ),
-          admin: Array.from(
-            new Set<Permission>([
-              ...filterValid(parsed.admin || defaults.admin),
-              "dashboard:view",
-              "disbursements:view",
-              "disbursements:process",
-              "notifications:view",
-              "notifications:publish",
-              "rbac:view",
-            ])
-          ),
-          branch_manager: Array.isArray(parsed.branch_manager)
-            ? Array.from(
-                new Set<Permission>([
-                  ...filterValid(parsed.branch_manager),
-                  ...(parsed.branch_manager.includes("disbursements:view")
-                    ? []
-                    : (["disbursements:view", "disbursements:process"] as Permission[])),
-                  ...(parsed.branch_manager.includes("notifications:view")
-                    ? []
-                    : (["notifications:view", "notifications:publish"] as Permission[])),
-                ])
-              )
-            : defaults.branch_manager,
-          cashier: Array.isArray(parsed.cashier) ? filterValid(parsed.cashier) : defaults.cashier,
-        };
-        loadedCustom.forEach((cr) => {
-          if (!Array.isArray(nextMatrix[cr.id])) {
-            nextMatrix[cr.id] = filterValid(cr.permissions || ["dashboard:view"]);
-          }
-        });
-        setRolePermissions(nextMatrix);
-      } else if (loadedCustom.length > 0) {
-        const nextMatrix = { ...defaults };
-        loadedCustom.forEach((cr) => {
-          nextMatrix[cr.id] = filterValid(cr.permissions || ["dashboard:view"]);
-        });
-        setRolePermissions(nextMatrix);
-      }
-    } catch {
-      // fallback to defaults
-    }
-
-    const savedRole = localStorage.getItem(STORAGE_KEY) as ActiveRole | null;
-    const matchedRole = savedRole ? allAvailableRoles.find((r) => r.id === savedRole) : null;
-    if (matchedRole) {
-      setUser(getDemoUserForRole(matchedRole));
-    } else {
-      setUser(DEMO_USERS.admin);
-      localStorage.setItem(STORAGE_KEY, "admin");
-    }
-
-    setIsLoading(false);
+  const fetchAndApplyBackendRbac = useCallback(async () => {
+    const backendRoles = await tarkaApi.getRbacRoles();
+    if (!Array.isArray(backendRoles) || backendRoles.length === 0) return;
+    const mappedRoles = backendRoles.map(mapBackendRbacRole);
+    setRoles(mappedRoles);
+    setRolePermissions(buildMatrixFromRoles(mappedRoles));
   }, []);
 
-  const persistMatrix = useCallback((next: Record<string, Permission[]>) => {
-    const safeAdmin = Array.from(new Set<Permission>([...(next.admin || []), "dashboard:view", "rbac:view"]));
+  const refreshRbac = useCallback(async () => {
+    if (!getAuthToken()) return;
+    await fetchAndApplyBackendRbac();
+  }, [fetchAndApplyBackendRbac]);
+
+  useEffect(() => {
+    const restoreSession = async () => {
+      const token = getAuthToken();
+      if (token) {
+        try {
+          const savedUserRaw = localStorage.getItem(AUTH_USER_KEY);
+          const savedUser = savedUserRaw ? (JSON.parse(savedUserRaw) as AuthUser) : null;
+          if (savedUser?.role === "admin") {
+            const director = await tarkaApi.getDirectorProfile();
+            const mapped = mapDirectorToAuthUser(director);
+            localStorage.setItem(AUTH_USER_KEY, JSON.stringify(mapped));
+            await fetchAndApplyBackendRbac().catch(() => {});
+            setUser(mapped);
+            setIsBackendSession(true);
+            setIsLoading(false);
+            return;
+          }
+          const employee = await tarkaApi.getEmployeeProfile();
+          const mapped = mapEmployeeToAuthUser(employee);
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(mapped));
+          await fetchAndApplyBackendRbac().catch(() => {});
+          setUser(mapped);
+          setIsBackendSession(true);
+          setIsLoading(false);
+          return;
+        } catch {
+          clearAuthToken();
+          setIsBackendSession(false);
+          setUser(null);
+          setIsLoading(false);
+          return;
+        }
+      }
+
+      if (!IS_DEMO_MODE_ENABLED) {
+        setIsBackendSession(false);
+        setUser(null);
+        setIsLoading(false);
+        return;
+      }
+
+      setUser(DEMO_USERS.admin);
+      setIsLoading(false);
+    };
+
+    void restoreSession();
+  }, [fetchAndApplyBackendRbac]);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setIsBackendSession(false);
+      setUser(null);
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    };
+  }, []);
+
+  const persistDemoMatrix = useCallback((next: Record<string, Permission[]>) => {
+    const safeAdmin = Array.from(
+      new Set<Permission>([...(next.admin || []), "dashboard:view", "rbac:view"])
+    );
     const sanitized: Record<string, Permission[]> = {
       ...next,
       admin: safeAdmin,
     };
     setRolePermissions(sanitized);
-    localStorage.setItem(RBAC_STORAGE_KEY, JSON.stringify(sanitized));
   }, []);
+
+  const loginWithBackend = useCallback(
+    async (
+      email: string,
+      password: string,
+      roleHint: BuiltInRole
+    ): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        if (roleHint === "admin") {
+          const res = await tarkaApi.loginDirector(email, password);
+          setAuthToken(res.token);
+          const mapped = mapDirectorToAuthUser(res.director);
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(mapped));
+          await fetchAndApplyBackendRbac().catch(() => {});
+          setUser(mapped);
+          setIsBackendSession(true);
+          return { ok: true };
+        }
+        const res = await tarkaApi.loginEmployee(email, password);
+        setAuthToken(res.token);
+        const mapped = mapEmployeeToAuthUser(res.employee);
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(mapped));
+        await fetchAndApplyBackendRbac().catch(() => {});
+        setUser(mapped);
+        setIsBackendSession(true);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Unable to connect to backend API",
+        };
+      }
+    },
+    [fetchAndApplyBackendRbac]
+  );
 
   const loginAsRole = useCallback(
     (roleId: ActiveRole) => {
+      if (!IS_DEMO_MODE_ENABLED) return;
+      clearAuthToken();
+      setIsBackendSession(false);
       const def = roles.find((r) => r.id === roleId) || ROLE_DEFINITIONS.admin;
-      localStorage.setItem(STORAGE_KEY, def.id);
       setUser(getDemoUserForRole(def));
     },
     [roles]
@@ -198,15 +250,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const switchRole = useCallback(
     (roleId: ActiveRole) => {
+      if (!IS_DEMO_MODE_ENABLED || isBackendSession) return;
+      clearAuthToken();
+      setIsBackendSession(false);
       const def = roles.find((r) => r.id === roleId) || ROLE_DEFINITIONS.admin;
-      localStorage.setItem(STORAGE_KEY, def.id);
       setUser(getDemoUserForRole(def));
     },
-    [roles]
+    [roles, isBackendSession]
   );
 
   const logout = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY);
+    clearAuthToken();
+    setIsBackendSession(false);
+    setRoles(DEFAULT_ROLES);
+    setRolePermissions(getDefaultRolePermissions());
     setUser(null);
   }, []);
 
@@ -221,11 +278,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const togglePermission = useCallback(
-    (role: ActiveRole, permission: Permission) => {
+    async (role: ActiveRole, permission: Permission): Promise<RbacActionResult> => {
       if (role === "admin" && (permission === "dashboard:view" || permission === "rbac:view")) {
-        return;
+        return { ok: false, error: "Core Chairman permissions cannot be disabled" };
       }
 
+      const previousMatrix = rolePermissions;
       const current = new Set<Permission>(rolePermissions[role] || []);
       const group = RBAC_SCREEN_GROUPS.find(
         (g) => g.viewPermission === permission || g.items.some((i) => i.permission === permission)
@@ -243,23 +301,84 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      persistMatrix({
+      const nextPermissionsForRole = Array.from(current);
+      const nextMatrix = {
         ...rolePermissions,
-        [role]: Array.from(current),
-      });
+        [role]: nextPermissionsForRole,
+      };
+
+      if (!isBackendSession) {
+        persistDemoMatrix(nextMatrix);
+        return okResult;
+      }
+
+      setRolePermissions(nextMatrix);
+      try {
+        const updated = await tarkaApi.updateRbacRolePermissions(
+          mapFrontendRoleToBackend(role),
+          nextPermissionsForRole
+        );
+        const mapped = mapBackendRbacRole(updated);
+        setRoles((prev) => prev.map((r) => (r.id === mapped.id ? mapped : r)));
+        setRolePermissions((prev) => ({
+          ...prev,
+          [mapped.id]: mapped.permissions,
+        }));
+        return okResult;
+      } catch (err) {
+        setRolePermissions(previousMatrix);
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to update role permissions",
+        };
+      }
     },
-    [rolePermissions, persistMatrix]
+    [rolePermissions, isBackendSession, persistDemoMatrix]
   );
 
   const setAllRolePermissions = useCallback(
-    (next: Record<string, Permission[]>) => {
-      persistMatrix(next);
+    async (next: Record<string, Permission[]>): Promise<RbacActionResult> => {
+      if (!isBackendSession) {
+        persistDemoMatrix(next);
+        return okResult;
+      }
+
+      const previousMatrix = rolePermissions;
+      const changedEntries = Object.entries(next).filter(([roleId, perms]) => {
+        const prevSet = new Set(rolePermissions[roleId] || []);
+        const nextSet = new Set(perms);
+        if (prevSet.size !== nextSet.size) return true;
+        return Array.from(nextSet).some((p) => !prevSet.has(p));
+      });
+
+      setRolePermissions(next);
+      try {
+        const updatedRoles = await Promise.all(
+          changedEntries.map(([roleId, perms]) =>
+            tarkaApi.updateRbacRolePermissions(mapFrontendRoleToBackend(roleId), perms)
+          )
+        );
+        const mappedUpdates = updatedRoles.map(mapBackendRbacRole);
+        const updateById = new Map(mappedUpdates.map((r) => [r.id, r]));
+        setRoles((prev) => prev.map((r) => updateById.get(r.id) || r));
+        setRolePermissions((prev) => ({
+          ...prev,
+          ...Object.fromEntries(mappedUpdates.map((r) => [r.id, r.permissions])),
+        }));
+        return okResult;
+      } catch (err) {
+        setRolePermissions(previousMatrix);
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to save permissions to backend",
+        };
+      }
     },
-    [persistMatrix]
+    [isBackendSession, rolePermissions, persistDemoMatrix]
   );
 
   const createRole = useCallback(
-    (input: CreateRoleInput): { ok: boolean; error?: string; role?: RoleDefinition } => {
+    async (input: CreateRoleInput): Promise<RbacActionResult> => {
       const cleanLabel = input.label.trim();
       if (!cleanLabel) {
         return { ok: false, error: "Please enter a role name" };
@@ -272,71 +391,153 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: `Role "${cleanLabel}" already exists` };
       }
 
-      const initialPerms = Array.from(new Set<Permission>(["dashboard:view", ...input.initialPermissions]));
+      const initialPerms = Array.from(
+        new Set<Permission>(["dashboard:view", ...input.initialPermissions])
+      );
+
+      if (isBackendSession) {
+        try {
+          const created = await tarkaApi.createRbacRole({
+            label: cleanLabel,
+            description: input.description.trim(),
+            badge_color: "success",
+            permissions: initialPerms,
+          });
+          const mapped = mapBackendRbacRole(created);
+          setRoles((prev) => [...prev, mapped]);
+          setRolePermissions((prev) => ({
+            ...prev,
+            [mapped.id]: mapped.permissions,
+          }));
+          return { ok: true, role: mapped };
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : "Failed to create role in backend",
+          };
+        }
+      }
+
       const newRole: RoleDefinition = {
         id: slug,
         label: cleanLabel,
         description:
-          input.description.trim() || `Custom society role with ${initialPerms.length} configured permissions.`,
+          input.description.trim() ||
+          `Custom society role with ${initialPerms.length} configured permissions.`,
         defaultHome: "/dashboard",
         badgeColor: "success",
         permissions: initialPerms,
         isSystem: false,
       };
 
-      const nextCustom = [...customRoles, newRole];
-      setCustomRoles(nextCustom);
-      localStorage.setItem(CUSTOM_ROLES_STORAGE_KEY, JSON.stringify(nextCustom));
+      const nextRoles = [...roles, newRole];
+      setRoles(nextRoles);
 
-      persistMatrix({
+      persistDemoMatrix({
         ...rolePermissions,
         [newRole.id]: initialPerms,
       });
 
       return { ok: true, role: newRole };
     },
-    [roles, customRoles, rolePermissions, persistMatrix]
+    [roles, rolePermissions, isBackendSession, persistDemoMatrix]
   );
 
   const deleteRole = useCallback(
-    (roleId: ActiveRole) => {
-      if (roleId === "admin" || roleId === "branch_manager" || roleId === "cashier") return;
-      const nextCustom = customRoles.filter((r) => r.id !== roleId);
-      setCustomRoles(nextCustom);
-      localStorage.setItem(CUSTOM_ROLES_STORAGE_KEY, JSON.stringify(nextCustom));
+    async (roleId: ActiveRole): Promise<RbacActionResult> => {
+      if (roleId === "admin" || roleId === "branch_manager" || roleId === "cashier") {
+        return { ok: false, error: "Built-in system roles cannot be deleted" };
+      }
+
+      if (isBackendSession) {
+        try {
+          await tarkaApi.deleteRbacRole(mapFrontendRoleToBackend(roleId));
+          setRoles((prev) => prev.filter((r) => r.id !== roleId));
+          setRolePermissions((prev) => {
+            const next = { ...prev };
+            delete next[roleId];
+            return next;
+          });
+          return okResult;
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : "Failed to delete role",
+          };
+        }
+      }
+
+      const nextRoles = roles.filter((r) => r.id !== roleId);
+      setRoles(nextRoles);
 
       const nextMatrix = { ...rolePermissions };
       delete nextMatrix[roleId];
-      persistMatrix(nextMatrix);
+      persistDemoMatrix(nextMatrix);
 
       if (user?.role === roleId) {
-        localStorage.setItem(STORAGE_KEY, "admin");
-        setUser(DEMO_USERS.admin);
+        if (IS_DEMO_MODE_ENABLED) {
+          setUser(DEMO_USERS.admin);
+        } else {
+          logout();
+        }
       }
+
+      return okResult;
     },
-    [customRoles, rolePermissions, persistMatrix, user?.role]
+    [roles, rolePermissions, persistDemoMatrix, user?.role, isBackendSession, logout]
   );
 
-  const resetRbacDefaults = useCallback(() => {
+  const resetRbacDefaults = useCallback(async (): Promise<RbacActionResult> => {
     const defaults = getDefaultRolePermissions();
+
+    if (isBackendSession) {
+      try {
+        const updated = await Promise.all([
+          tarkaApi.updateRbacRolePermissions("director", defaults.admin),
+          tarkaApi.updateRbacRolePermissions("manager", defaults.branch_manager),
+          tarkaApi.updateRbacRolePermissions("cashier", defaults.cashier),
+        ]);
+        const mappedUpdates = updated.map(mapBackendRbacRole);
+        const updateById = new Map(mappedUpdates.map((r) => [r.id, r]));
+        setRoles((prev) => prev.map((r) => updateById.get(r.id) || r));
+        setRolePermissions((prev) => ({
+          ...prev,
+          ...Object.fromEntries(mappedUpdates.map((r) => [r.id, r.permissions])),
+        }));
+        return okResult;
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to reset role defaults",
+        };
+      }
+    }
+
     const nextMatrix: Record<string, Permission[]> = { ...defaults };
-    customRoles.forEach((cr) => {
-      nextMatrix[cr.id] = rolePermissions[cr.id] || cr.permissions || ["dashboard:view"];
-    });
-    persistMatrix(nextMatrix);
-  }, [customRoles, rolePermissions, persistMatrix]);
+    roles
+      .filter((r) => !r.isSystem)
+      .forEach((cr) => {
+        nextMatrix[cr.id] = rolePermissions[cr.id] || cr.permissions || ["dashboard:view"];
+      });
+    persistDemoMatrix(nextMatrix);
+    return okResult;
+  }, [roles, rolePermissions, isBackendSession, persistDemoMatrix]);
 
   const value = useMemo(
     () => ({
       user,
       isLoading,
+      isBackendSession,
+      isDemoModeEnabled: IS_DEMO_MODE_ENABLED,
       roles,
       rolePermissions,
+      loginWithBackend,
       loginAsRole,
       switchRole,
       logout,
       can,
       canVisit,
+      refreshRbac,
       togglePermission,
       setAllRolePermissions,
       createRole,
@@ -346,13 +547,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [
       user,
       isLoading,
+      isBackendSession,
       roles,
       rolePermissions,
+      loginWithBackend,
       loginAsRole,
       switchRole,
       logout,
       can,
       canVisit,
+      refreshRbac,
       togglePermission,
       setAllRolePermissions,
       createRole,

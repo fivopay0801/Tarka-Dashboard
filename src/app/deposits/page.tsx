@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Download, Eye, Landmark, PackagePlus, Plus, Search, Users } from "lucide-react";
+import { CheckCircle2, Download, Eye, Landmark, PackagePlus, Plus, Search, Users, XCircle } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
@@ -11,24 +11,63 @@ import {
   Card,
   FdCertificateModal,
   Input,
+  Modal,
   Table,
   TrendChartCard,
   useToast,
   type TableColumn,
 } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { MOCK_FDS, SOCIETY_STATS, TREND_DEPOSITS } from "@/lib/mockData";
 import { exportFdCertificatePdf } from "@/lib/reportExport";
+import { mapBackendFd, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type { FixedDepositRecord } from "@/types";
 
 export default function DepositsPage() {
+  const { isBackendSession, can } = useAuth();
   const { t } = useLanguage();
   const { addToast } = useToast();
+  const [deposits, setDeposits] = useState<FixedDepositRecord[]>([]);
+  const [trendData, setTrendData] = useState<{ weekly: BackendTrendPoint[]; monthly: BackendTrendPoint[] }>({
+    weekly: [],
+    monthly: [],
+  });
   const [search, setSearch] = useState("");
   const [previewFd, setPreviewFd] = useState<FixedDepositRecord | null>(null);
+  const [closingFd, setClosingFd] = useState<FixedDepositRecord | null>(null);
+  const [isClosing, setIsClosing] = useState(false);
 
-  const filtered = MOCK_FDS.filter(
+  useEffect(() => {
+    if (!isBackendSession) {
+      setDeposits([]);
+      setTrendData({ weekly: [], monthly: [] });
+      return;
+    }
+    let cancelled = false;
+    Promise.all([
+      tarkaApi.getFixedDeposits(),
+      tarkaApi.getAnalyticsTrends("deposits").catch(() => null),
+    ])
+      .then(([rows, trends]) => {
+        if (cancelled) return;
+        setDeposits(rows.map(mapBackendFd));
+        if (trends) setTrendData({ weekly: trends.weekly, monthly: trends.monthly });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load fixed deposits",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, addToast]);
+
+  const filtered = deposits.filter(
     (fd) =>
       fd.memberName.toLowerCase().includes(search.toLowerCase()) ||
       fd.fdNumber.toLowerCase().includes(search.toLowerCase()) ||
@@ -100,15 +139,29 @@ export default function DepositsPage() {
           >
             <Download className="h-4 w-4" />
           </button>
+          {isBackendSession && row.status === "Active" && can("deposits:create") && (
+            <button
+              type="button"
+              title="Close FD"
+              aria-label={`Close FD ${row.fdNumber}`}
+              onClick={() => setClosingFd(row)}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+            >
+              <XCircle className="h-4 w-4" />
+            </button>
+          )}
         </div>
       ),
     },
   ];
 
+  const activeFds = deposits.filter((f) => f.status === "Active");
+  const totalFdCorpusValue = activeFds.reduce((sum, f) => sum + f.principal, 0);
+
   const kpis = [
     {
       label: t("deposits.totalFdCorpus", "Total FD Corpus"),
-      value: "₹14.85 Cr",
+      value: formatINR(totalFdCorpusValue),
       sub: t("deposits.totalFdSub", "Society fixed deposits"),
       cardClass: "bg-linear-to-br from-violet-50 via-white to-violet-50/70 border-violet-200/80",
       iconClass: "bg-violet-100 text-violet-700",
@@ -116,7 +169,7 @@ export default function DepositsPage() {
     },
     {
       label: t("deposits.activeFdAccounts", "Active FD Accounts"),
-      value: String(MOCK_FDS.filter((f) => f.status === "Active").length),
+      value: String(activeFds.length),
       sub: t("deposits.activeFdSub", "Ongoing term deposits"),
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
@@ -124,7 +177,7 @@ export default function DepositsPage() {
     },
     {
       label: t("deposits.totalMembersBase", "Total Members Base"),
-      value: SOCIETY_STATS.totalMembers.toLocaleString("en-IN"),
+      value: String(new Set(deposits.map((d) => d.memberId)).size),
       sub: t("deposits.totalMembersSub", "Eligible society members"),
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
       iconClass: "bg-blue-100 text-blue-700",
@@ -179,8 +232,8 @@ export default function DepositsPage() {
         <TrendChartCard
           title="Fixed Deposit Trend (₹ in Lakhs)"
           subtitle="Monitor FD corpus growth and active accounts by week or month"
-          weeklyData={TREND_DEPOSITS.weekly}
-          monthlyData={TREND_DEPOSITS.monthly}
+          weeklyData={trendData.weekly}
+          monthlyData={trendData.monthly}
           primaryLabel="FD Corpus (₹L)"
           secondaryLabel="Active Accounts"
           primaryColor="#7C3AED"
@@ -201,6 +254,69 @@ export default function DepositsPage() {
         <Table data={filtered} columns={columns} />
 
         <FdCertificateModal certificate={previewFd} onClose={() => setPreviewFd(null)} />
+
+        <Modal
+          isOpen={!!closingFd}
+          onClose={() => {
+            if (!isClosing) setClosingFd(null);
+          }}
+          title={closingFd ? `Close Fixed Deposit — ${closingFd.fdNumber}` : "Close Fixed Deposit"}
+          subtitle={closingFd ? `${closingFd.memberName} (${closingFd.memberId})` : ""}
+          icon={<Landmark className="h-5 w-5" />}
+          size="sm"
+          footer={
+            <>
+              <Button variant="outline" disabled={isClosing} onClick={() => setClosingFd(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                disabled={isClosing}
+                onClick={async () => {
+                  if (!closingFd || isClosing) return;
+                  setIsClosing(true);
+                  try {
+                    const closed = await tarkaApi.closeFixedDeposit(closingFd.id);
+                    const mapped = mapBackendFd(closed);
+                    setDeposits((prev) => prev.map((d) => (d.id === mapped.id ? mapped : d)));
+                    setClosingFd(null);
+                    const payout = closed.closure_receipt?.final_payout_amount;
+                    addToast({
+                      type: "success",
+                      message: payout
+                        ? `FD ${mapped.fdNumber} closed (${mapped.status}). Final payout: ${formatINR(payout)}`
+                        : `FD ${mapped.fdNumber} closed (${mapped.status})`,
+                    });
+                  } catch (err) {
+                    addToast({
+                      type: "error",
+                      message: err instanceof Error ? err.message : "Failed to close Fixed Deposit",
+                    });
+                  } finally {
+                    setIsClosing(false);
+                  }
+                }}
+              >
+                {isClosing ? "Closing FD..." : "Confirm FD Closure"}
+              </Button>
+            </>
+          }
+        >
+          {closingFd && (
+            <div className="space-y-3 text-xs text-neutral-700">
+              <p>
+                Closing <span className="font-bold text-neutral-900">{closingFd.fdNumber}</span> (Principal{" "}
+                <span className="font-bold">{formatINR(closingFd.principal)}</span>, Maturity{" "}
+                <span className="font-semibold">{formatDateIN(closingFd.maturityDate)}</span>).
+              </p>
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-900">
+                If closed before maturity, member receives <strong>60%</strong> of accrued interest and{" "}
+                <strong>40%</strong> is deducted as premature penalty, with an automatic Debit voucher posted to
+                the Fixed Deposit Ledger.
+              </div>
+            </div>
+          )}
+        </Modal>
       </div>
     </DashboardLayout>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Download, FileSpreadsheet, FileText, Search } from "lucide-react";
@@ -15,10 +15,16 @@ import {
   useToast,
   type TableColumn,
 } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { MOCK_CUSTOMERS, MOCK_FDS, MOCK_GOLD_LOANS, MOCK_LEDGER, MOCK_SHARES } from "@/lib/mockData";
 import { exportToCsv, exportToExcel, exportToPdf } from "@/lib/reportExport";
-import { getReportExportPayload, REPORT_TILES, type ReportTypeId } from "@/lib/reportsMeta";
+import {
+  buildReportExportPayload,
+  REPORT_TILES,
+  type ReportTileMeta,
+  type ReportTypeId,
+} from "@/lib/reportsMeta";
+import { tarkaApi } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type {
   CustomerRecord,
@@ -30,83 +36,141 @@ import type {
 
 export default function ReportDetailPage() {
   const params = useParams<{ type: string }>();
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
   const { t } = useLanguage();
   const [search, setSearch] = useState("");
+  const [liveRows, setLiveRows] = useState<Array<Record<string, unknown>> | null>(null);
+  const [liveMeta, setLiveMeta] = useState<ReportTileMeta | null>(null);
 
   const reportType: ReportTypeId =
     REPORT_TILES.some((tile) => tile.id === params.type) ? (params.type as ReportTypeId) : "kyc";
-  const meta = REPORT_TILES.find((tile) => tile.id === reportType) || REPORT_TILES[0];
+  const fallbackMeta = REPORT_TILES.find((tile) => tile.id === reportType) || REPORT_TILES[0];
+  const meta = liveMeta || fallbackMeta;
 
-  const handleExport = (format: "pdf" | "excel" | "csv") => {
-    const payload = getReportExportPayload(reportType);
-    if (format === "pdf") exportToPdf(payload.filename, payload.title, payload.columns, payload.rows);
-    if (format === "excel") exportToExcel(payload.filename, reportType.toUpperCase(), payload.columns, payload.rows);
-    if (format === "csv") exportToCsv(payload.filename, payload.columns, payload.rows);
-    addToast({ type: "success", message: `Exported ${payload.title} as ${format.toUpperCase()}` });
-  };
+  useEffect(() => {
+    if (!isBackendSession) {
+      setLiveRows(null);
+      setLiveMeta(null);
+      return;
+    }
+
+    let cancelled = false;
+    Promise.all([
+      tarkaApi.getReportByType(reportType),
+      tarkaApi.getReportsSummary().catch(() => null),
+    ])
+      .then(([reportRes, summaryTiles]) => {
+        if (cancelled) return;
+        setLiveRows(reportRes.rows || []);
+        const matched = summaryTiles?.find((tile) => tile.id === reportType);
+        if (matched) setLiveMeta(matched);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load report data",
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, reportType, addToast]);
+
+  const customersData: CustomerRecord[] =
+    reportType === "kyc" ? ((liveRows || []) as unknown as CustomerRecord[]) : [];
+  const sharesData: SharePurchaseRecord[] =
+    reportType === "shares" ? ((liveRows || []) as unknown as SharePurchaseRecord[]) : [];
+  const fdsData: FixedDepositRecord[] =
+    reportType === "fd" ? ((liveRows || []) as unknown as FixedDepositRecord[]) : [];
+  const goldData: GoldLoanRecord[] =
+    reportType === "gold" ? ((liveRows || []) as unknown as GoldLoanRecord[]) : [];
+  const ledgerData: LedgerEntryRecord[] =
+    reportType === "ledger" ? ((liveRows || []) as unknown as LedgerEntryRecord[]) : [];
 
   const q = search.trim().toLowerCase();
 
   const filteredCustomers = useMemo(
     () =>
-      MOCK_CUSTOMERS.filter(
+      customersData.filter(
         (c) =>
           !q ||
           c.fullName.toLowerCase().includes(q) ||
           c.memberId.toLowerCase().includes(q) ||
           c.phone.toLowerCase().includes(q)
       ),
-    [q]
+    [customersData, q]
   );
 
   const filteredShares = useMemo(
     () =>
-      MOCK_SHARES.filter(
+      sharesData.filter(
         (s) =>
           !q ||
           s.certificateNo.toLowerCase().includes(q) ||
           s.memberName.toLowerCase().includes(q) ||
           s.memberId.toLowerCase().includes(q)
       ),
-    [q]
+    [sharesData, q]
   );
 
   const filteredFds = useMemo(
     () =>
-      MOCK_FDS.filter(
+      fdsData.filter(
         (f) =>
           !q ||
           f.fdNumber.toLowerCase().includes(q) ||
           f.memberName.toLowerCase().includes(q) ||
           f.memberId.toLowerCase().includes(q)
       ),
-    [q]
+    [fdsData, q]
   );
 
   const filteredGold = useMemo(
     () =>
-      MOCK_GOLD_LOANS.filter(
+      goldData.filter(
         (g) =>
           !q ||
           g.loanNo.toLowerCase().includes(q) ||
           g.memberName.toLowerCase().includes(q) ||
           g.memberId.toLowerCase().includes(q)
       ),
-    [q]
+    [goldData, q]
   );
 
   const filteredLedger = useMemo(
     () =>
-      MOCK_LEDGER.filter(
+      ledgerData.filter(
         (l) =>
           !q ||
           l.voucherNo.toLowerCase().includes(q) ||
           l.accountHead.toLowerCase().includes(q) ||
           l.particulars.toLowerCase().includes(q)
       ),
-    [q]
+    [ledgerData, q]
   );
+
+  const handleExport = async (format: "pdf" | "excel" | "csv") => {
+    const activeRows =
+      reportType === "kyc"
+        ? filteredCustomers.map((r) => ({ ...r }))
+        : reportType === "shares"
+        ? filteredShares.map((r) => ({ ...r }))
+        : reportType === "fd"
+        ? filteredFds.map((r) => ({ ...r }))
+        : reportType === "gold"
+        ? filteredGold.map((r) => ({ ...r }))
+        : filteredLedger.map((r) => ({ ...r }));
+
+    const payload = buildReportExportPayload(reportType, activeRows);
+    if (format === "pdf") await exportToPdf(payload.filename, payload.title, payload.columns, payload.rows);
+    if (format === "excel") exportToExcel(payload.filename, reportType.toUpperCase(), payload.columns, payload.rows);
+    if (format === "csv") exportToCsv(payload.filename, payload.columns, payload.rows);
+    addToast({ type: "success", message: `Exported ${payload.title} as ${format.toUpperCase()}` });
+  };
 
   const kycColumns: TableColumn<CustomerRecord>[] = [
     { key: "memberId", header: "Member ID", render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span> },
@@ -235,7 +299,6 @@ export default function ReportDetailPage() {
           </div>
         </div>
 
-        {/* Summary Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-2xl border p-4 shadow-xs bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80">
             <div className="flex items-center gap-2.5 mb-2">

@@ -64,6 +64,7 @@ function PermissionSwitch({ checked, disabled, locked, label, onChange }: Toggle
 export default function RbacMatrixPage() {
   const {
     user,
+    isBackendSession,
     roles,
     rolePermissions,
     togglePermission,
@@ -75,7 +76,9 @@ export default function RbacMatrixPage() {
   const { t } = useLanguage();
   const { addToast } = useToast();
 
+  const canModifyRbac = !isBackendSession || user?.role === "admin";
   const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newRoleForm, setNewRoleForm] = useState({
     label: "",
@@ -86,36 +89,63 @@ export default function RbacMatrixPage() {
   const countScreensForRole = (roleId: ActiveRole) =>
     RBAC_SCREEN_GROUPS.filter((g) => (rolePermissions[roleId] || []).includes(g.viewPermission)).length;
 
-  const handleToggle = (roleId: ActiveRole, roleLabel: string, permission: Permission, label: string) => {
-    togglePermission(roleId, permission);
+  const handleToggle = async (
+    roleId: ActiveRole,
+    roleLabel: string,
+    permission: Permission,
+    label: string
+  ) => {
+    if (!canModifyRbac) return;
+    const res = await togglePermission(roleId, permission);
+    if (!res.ok) {
+      addToast({ type: "error", message: res.error || "Could not update permission" });
+      return;
+    }
     addToast({
       type: "info",
       message: `Updated "${label}" for ${roleLabel}`,
     });
   };
 
-  const handleGrantAllManager = () => {
-    setAllRolePermissions({
+  const handleGrantAllManager = async () => {
+    if (!canModifyRbac || isSaving) return;
+    setIsSaving(true);
+    const res = await setAllRolePermissions({
       ...rolePermissions,
       branch_manager: [...ALL_PERMISSIONS],
     });
+    setIsSaving(false);
+    if (!res.ok) {
+      addToast({ type: "error", message: res.error || "Could not update manager permissions" });
+      return;
+    }
     addToast({ type: "success", message: "Granted all screen & action permissions to Society Manager" });
   };
 
-  const handleResetDefaults = () => {
-    resetRbacDefaults();
+  const handleResetDefaults = async () => {
+    if (!canModifyRbac || isSaving) return;
+    setIsSaving(true);
+    const res = await resetRbacDefaults();
+    setIsSaving(false);
+    if (!res.ok) {
+      addToast({ type: "error", message: res.error || "Could not reset defaults" });
+      return;
+    }
     setIsEditing(false);
     addToast({ type: "success", message: "Built-in role permissions reset to defaults" });
   };
 
-  const handleCreateRoleSubmit = (e: React.FormEvent) => {
+  const handleCreateRoleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canModifyRbac || isSaving) return;
     const template = ROLE_TEMPLATES.find((tpl) => tpl.id === newRoleForm.templateId) || ROLE_TEMPLATES[0];
-    const result = createRole({
+    setIsSaving(true);
+    const result = await createRole({
       label: newRoleForm.label,
       description: newRoleForm.description,
       initialPermissions: template.permissions,
     });
+    setIsSaving(false);
 
     if (!result.ok || !result.role) {
       addToast({ type: "error", message: result.error || "Could not create role" });
@@ -152,39 +182,46 @@ export default function RbacMatrixPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
-              size="sm"
-              className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
-              icon={<RotateCcw className="h-3.5 w-3.5" />}
-              onClick={handleResetDefaults}
-            >
-              Reset Defaults
-            </Button>
-            <Button
-              size="sm"
-              className="bg-emerald-500 text-white hover:bg-emerald-600 font-bold shadow-sm"
-              icon={<Plus className="h-4 w-4" />}
-              onClick={() => setIsCreateOpen(true)}
-            >
-              Create Role
-            </Button>
-            <Button
-              className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
-              icon={isEditing ? <CheckCircle2 className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
-              onClick={() => {
-                setIsEditing((prev) => !prev);
-                if (isEditing) {
-                  addToast({
-                    type: "success",
-                    message: "Access changes saved. Switch role in top bar to preview.",
-                  });
-                }
-              }}
-            >
-              {isEditing ? "Save & Lock" : "Edit Access"}
-            </Button>
-          </div>
+          {canModifyRbac && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                disabled={isSaving}
+                className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
+                icon={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={handleResetDefaults}
+              >
+                Reset Defaults
+              </Button>
+              <Button
+                size="sm"
+                disabled={isSaving}
+                className="bg-emerald-500 text-white hover:bg-emerald-600 font-bold shadow-sm"
+                icon={<Plus className="h-4 w-4" />}
+                onClick={() => setIsCreateOpen(true)}
+              >
+                Create Role
+              </Button>
+              <Button
+                disabled={isSaving}
+                className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
+                icon={isEditing ? <CheckCircle2 className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
+                onClick={() => {
+                  setIsEditing((prev) => !prev);
+                  if (isEditing) {
+                    addToast({
+                      type: "success",
+                      message: isBackendSession
+                        ? "RBAC changes synced with backend."
+                        : "Access changes saved. Switch role in top bar to preview.",
+                    });
+                  }
+                }}
+              >
+                {isEditing ? "Save & Lock" : "Edit Access"}
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Dynamic Role Summary Cards */}
@@ -214,13 +251,17 @@ export default function RbacMatrixPage() {
                     <Badge variant={role.badgeColor}>
                       {enabledScreens} / {RBAC_SCREEN_GROUPS.length} Screens
                     </Badge>
-                    {!role.isSystem && (
+                    {!role.isSystem && canModifyRbac && (
                       <button
                         type="button"
                         title={`Delete ${role.label}`}
                         aria-label={`Delete ${role.label}`}
-                        onClick={() => {
-                          deleteRole(role.id);
+                        onClick={async () => {
+                          const res = await deleteRole(role.id);
+                          if (!res.ok) {
+                            addToast({ type: "error", message: res.error || "Could not delete role" });
+                            return;
+                          }
                           addToast({ type: "info", message: `Deleted role "${role.label}"` });
                         }}
                         className="p-1 rounded-lg text-neutral-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"

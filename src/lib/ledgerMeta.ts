@@ -1,7 +1,5 @@
 import type { LedgerCategory } from "@/types";
 
-export const LEDGER_STORAGE_KEY = "tarka_ledger_entries_v2";
-
 export type LedgerTileId = "all" | LedgerCategory;
 
 export interface LedgerTileMeta {

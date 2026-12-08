@@ -12,11 +12,11 @@ import type { BuiltInRole } from "@/types";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { loginAsRole } = useAuth();
+  const { loginWithBackend, loginAsRole, isDemoModeEnabled } = useAuth();
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [email, setEmail] = useState("admin@tarkacoop.in");
-  const [password, setPassword] = useState("••••••••");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [selectedRole, setSelectedRole] = useState<BuiltInRole>("admin");
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -39,19 +39,36 @@ export default function LoginPage() {
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSigningIn) return;
     setIsSigningIn(true);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      loginAsRole(selectedRole);
+    const res = await loginWithBackend(email.trim(), password, selectedRole);
+    setIsSigningIn(false);
+
+    if (!res.ok) {
       addToast({
-        type: "success",
-        message: `Signed in as ${t(`roles.${selectedRole}`, ROLE_DEFINITIONS[selectedRole].label)}`,
+        type: "error",
+        message: res.error || "Sign in failed. Check credentials or backend server.",
       });
-      router.push("/dashboard");
-    }, 450);
+      return;
+    }
+
+    addToast({
+      type: "success",
+      message: `Signed in as ${t(`roles.${selectedRole}`, ROLE_DEFINITIONS[selectedRole].label)}`,
+    });
+    router.push("/dashboard");
+  };
+
+  const handleDemoLogin = () => {
+    if (!isDemoModeEnabled) return;
+    loginAsRole(selectedRole);
+    addToast({
+      type: "info",
+      message: `Previewing offline demo as ${t(`roles.${selectedRole}`, ROLE_DEFINITIONS[selectedRole].label)}`,
+    });
+    router.push("/dashboard");
   };
 
   return (
@@ -236,6 +253,16 @@ export default function LoginPage() {
               >
                 {isSigningIn ? "Signing in to workspace..." : t("login.signIn", "Sign In to Dashboard")}
               </Button>
+
+              {isDemoModeEnabled && (
+                <button
+                  type="button"
+                  onClick={handleDemoLogin}
+                  className="w-full text-center text-xs font-semibold text-neutral-500 hover:text-primary-700 pt-1 cursor-pointer"
+                >
+                  Continue in Offline Demo Mode (without backend)
+                </button>
+              )}
             </form>
           </div>
         </div>

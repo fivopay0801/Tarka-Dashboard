@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Percent, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Percent, ShieldCheck, Wallet, XCircle } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
@@ -17,10 +17,10 @@ import {
   useToast,
   type TableColumn,
 } from "@/components/ui";
-import { LEDGER_STORAGE_KEY, toIsoDate } from "@/lib/ledgerMeta";
-import { MOCK_GOLD_LOANS, MOCK_LEDGER } from "@/lib/mockData";
+import { useAuth } from "@/context/AuthContext";
+import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { GoldLoanRecord, LedgerEntryRecord } from "@/types";
+import type { GoldLoanRecord } from "@/types";
 
 interface InstallmentRow {
   installmentNo: number;
@@ -48,134 +48,149 @@ function addMonthsIso(baseIso: string, monthOffset: number): { iso: string; mont
   return { iso, monthLabel: `${MONTH_NAMES[monthIdx]} ${year}` };
 }
 
-function buildInitialSchedule(loan: GoldLoanRecord): InstallmentRow[] {
-  const monthlyRate = loan.interestRatePA / 12 / 100;
-  const hasPriorRepayments = loan.sanctionedAmount > loan.outstandingPrincipal;
-  const rows: InstallmentRow[] = [];
-
-  if (hasPriorRepayments) {
-    // Include 2 historical paid installments + current due + 9 upcoming (12 months total)
-    const octInfo = addMonthsIso(loan.nextDueDate, -2);
-    const novInfo = addMonthsIso(loan.nextDueDate, -1);
-    const firstPaidPrincipal = Math.min(15000, loan.sanctionedAmount - loan.outstandingPrincipal);
-    const secondPaidPrincipal = Math.max(0, loan.sanctionedAmount - loan.outstandingPrincipal - firstPaidPrincipal);
-    const octInterest = Math.round(loan.sanctionedAmount * monthlyRate);
-    const novInterest = Math.round((loan.sanctionedAmount - firstPaidPrincipal) * monthlyRate);
-
-    rows.push({
-      installmentNo: 1,
-      month: octInfo.monthLabel,
-      dueDate: octInfo.iso,
-      interestDue: octInterest,
-      principalPaid: firstPaidPrincipal,
-      totalPaid: octInterest + firstPaidPrincipal,
-      status: "Paid",
-      paymentMethod: "UPI",
+function buildBackendSchedule(gl: BackendGoldLoan, mapped: GoldLoanRecord): InstallmentRow[] {
+  const paidRows: InstallmentRow[] = (gl.payments || [])
+    .slice()
+    .reverse()
+    .map((p, idx) => {
+      const dt = new Date(p.created_at);
+      return {
+        installmentNo: idx + 1,
+        month: `${MONTH_NAMES[dt.getMonth()]} ${dt.getFullYear()}`,
+        dueDate: String(p.created_at).slice(0, 10),
+        interestDue: p.interest_paid,
+        principalPaid: p.principal_paid,
+        totalPaid: p.total_paid,
+        status: "Paid",
+        paymentMethod: p.payment_mode,
+      };
     });
-
-    rows.push({
-      installmentNo: 2,
-      month: novInfo.monthLabel,
-      dueDate: novInfo.iso,
-      interestDue: novInterest,
-      principalPaid: secondPaidPrincipal,
-      totalPaid: novInterest + secondPaidPrincipal,
-      status: "Paid",
-      paymentMethod: "Cash",
-    });
-
-    for (let offset = 0; offset < 10; offset++) {
-      const info = addMonthsIso(loan.nextDueDate, offset);
-      rows.push({
-        installmentNo: offset + 3,
-        month: info.monthLabel,
-        dueDate: info.iso,
-        interestDue: loan.monthlyInterestDue,
-        principalPaid: 0,
-        totalPaid: 0,
-        status: offset === 0 ? (loan.status === "Overdue" ? "Overdue" : "Due") : "Upcoming",
-      });
-    }
-    return rows;
-  }
-
-  for (let i = 0; i < 12; i++) {
-    const info = addMonthsIso(loan.nextDueDate, i);
-    rows.push({
-      installmentNo: i + 1,
-      month: info.monthLabel,
-      dueDate: info.iso,
-      interestDue: loan.monthlyInterestDue,
-      principalPaid: 0,
-      totalPaid: 0,
-      status: i === 0 ? (loan.status === "Overdue" ? "Overdue" : "Due") : "Upcoming",
-    });
-  }
-
-  return rows;
+  const upcomingRows: InstallmentRow[] =
+    mapped.status === "Active" && mapped.outstandingPrincipal > 0
+      ? Array.from({ length: Math.max(1, 12 - paidRows.length) }, (_, i) => {
+          const info = addMonthsIso(mapped.nextDueDate, i);
+          return {
+            installmentNo: paidRows.length + i + 1,
+            month: info.monthLabel,
+            dueDate: info.iso,
+            interestDue: mapped.monthlyInterestDue,
+            principalPaid: 0,
+            totalPaid: 0,
+            status: i === 0 ? "Due" : "Upcoming",
+          };
+        })
+      : [];
+  return [...paidRows, ...upcomingRows];
 }
 
 export default function GoldLoanDetailPage() {
   const params = useParams<{ id: string }>();
+  const { isBackendSession } = useAuth();
   const { addToast } = useToast();
-  const loan = MOCK_GOLD_LOANS.find((l) => l.id === params.id) || MOCK_GOLD_LOANS[0];
-  const storageKey = `tarka_gold_loan_emi_v1_${loan.id}`;
+  const [loan, setLoan] = useState<GoldLoanRecord | null>(null);
+  const [isLoadingLoan, setIsLoadingLoan] = useState(true);
+  const [isReviewing, setIsReviewing] = useState(false);
+  const [isPaying, setIsPaying] = useState(false);
 
-  const [outstandingPrincipal, setOutstandingPrincipal] = useState(loan.outstandingPrincipal);
-  const [schedule, setSchedule] = useState<InstallmentRow[]>(() => buildInitialSchedule(loan));
+  const [outstandingPrincipal, setOutstandingPrincipal] = useState(0);
+  const [schedule, setSchedule] = useState<InstallmentRow[]>([]);
   const [selectedRow, setSelectedRow] = useState<InstallmentRow | null>(null);
   const [paymentMode, setPaymentMode] = useState<"only_interest" | "interest_plus_principal">("only_interest");
-  const [principalInput, setPrincipalInput] = useState(String(loan.minPrincipalRule || 500));
+  const [principalInput, setPrincipalInput] = useState("500");
   const [collectionMethod, setCollectionMethod] = useState<"Cash" | "UPI" | "Bank Transfer">("Cash");
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed = JSON.parse(saved) as {
-          outstandingPrincipal?: number;
-          schedule?: InstallmentRow[];
-        };
-        if (typeof parsed.outstandingPrincipal === "number") {
-          setOutstandingPrincipal(parsed.outstandingPrincipal);
-        }
-        if (Array.isArray(parsed.schedule) && parsed.schedule.length > 0) {
-          setSchedule(parsed.schedule);
-        }
-      }
-    } catch {
-      // fallback to initial generated schedule
+    if (!isBackendSession) {
+      setLoan(null);
+      setIsLoadingLoan(false);
+      return;
     }
-  }, [storageKey]);
+    let cancelled = false;
+    setIsLoadingLoan(true);
+    tarkaApi
+      .getGoldLoanById(params.id)
+      .then((gl) => {
+        if (cancelled) return;
+        const mapped = mapBackendGoldLoan(gl);
+        setLoan(mapped);
+        setOutstandingPrincipal(mapped.outstandingPrincipal);
+        setSchedule(buildBackendSchedule(gl, mapped));
+        setPrincipalInput(String(mapped.minPrincipalRule || 500));
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load gold loan details",
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingLoan(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, params.id, addToast]);
 
-  const monthlyRatePercent = Number((loan.interestRatePA / 12).toFixed(2));
-  const currentMonthlyInterest = Math.round(outstandingPrincipal * (loan.interestRatePA / 12 / 100));
+  const handleReviewLoan = async (status: "active" | "rejected") => {
+    if (!isBackendSession || isReviewing) return;
+    setIsReviewing(true);
+    try {
+      const updated = await tarkaApi.reviewGoldLoan(
+        params.id,
+        status,
+        status === "active" ? "Approved from Tarka Dashboard" : "Rejected from Tarka Dashboard"
+      );
+      const mapped = mapBackendGoldLoan(updated);
+      setLoan(mapped);
+      setOutstandingPrincipal(mapped.outstandingPrincipal);
+      setSchedule(buildBackendSchedule(updated, mapped));
+      addToast({
+        type: status === "active" ? "success" : "info",
+        message: status === "active" ? "Gold loan approved & activated" : "Gold loan rejected",
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to review gold loan",
+      });
+    } finally {
+      setIsReviewing(false);
+    }
+  };
+
+  const interestRatePA = loan?.interestRatePA ?? 24;
+  const sanctionedAmount = loan?.sanctionedAmount ?? 0;
+  const monthlyRatePercent = Number((interestRatePA / 12).toFixed(2));
+  const currentMonthlyInterest = Math.round(outstandingPrincipal * (interestRatePA / 12 / 100));
   const nextDueRow = schedule.find((r) => r.status === "Due" || r.status === "Overdue") || null;
 
-  const principalRepaid = Math.max(0, loan.sanctionedAmount - outstandingPrincipal);
+  const principalRepaid = Math.max(0, sanctionedAmount - outstandingPrincipal);
   const repaidPercent =
-    loan.sanctionedAmount > 0 ? Math.min(100, Math.round((principalRepaid / loan.sanctionedAmount) * 100)) : 0;
+    sanctionedAmount > 0 ? Math.min(100, Math.round((principalRepaid / sanctionedAmount) * 100)) : 0;
 
   const openCollectModal = (row: InstallmentRow) => {
     setSelectedRow(row);
     setPaymentMode("only_interest");
-    setPrincipalInput(String(loan.minPrincipalRule || 500));
+    setPrincipalInput(String(loan?.minPrincipalRule || 500));
     setCollectionMethod("Cash");
   };
 
-  const handleRecordEmi = (e: React.FormEvent) => {
+  const handleRecordEmi = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedRow) return;
+    if (!selectedRow || !loan || isPaying) return;
 
     const minPrincipal = loan.minPrincipalRule || 500;
     let principalAmount = 0;
 
     if (paymentMode === "interest_plus_principal") {
       principalAmount = Number(principalInput) || 0;
-      if (principalAmount < minPrincipal) {
+      const minAllowed = Math.min(minPrincipal, outstandingPrincipal);
+      if (principalAmount < minAllowed) {
         addToast({
           type: "error",
-          message: `Minimum principal repayment is ${formatINR(minPrincipal)}`,
+          message: `Minimum principal repayment is ${formatINR(minAllowed)}`,
         });
         return;
       }
@@ -188,9 +203,37 @@ export default function GoldLoanDetailPage() {
       }
     }
 
+    const totalCollected = selectedRow.interestDue + principalAmount;
+
+    if (isBackendSession) {
+      setIsPaying(true);
+      try {
+        const res = await tarkaApi.payGoldLoan(params.id, {
+          amount: totalCollected,
+          payment_mode: collectionMethod,
+        });
+        const mapped = mapBackendGoldLoan(res.loan);
+        setLoan(mapped);
+        setOutstandingPrincipal(mapped.outstandingPrincipal);
+        setSchedule(buildBackendSchedule(res.loan, mapped));
+        setSelectedRow(null);
+        addToast({
+          type: "success",
+          message: `Receipt ${res.payment.receipt_id}: collected ${formatINR(res.payment.total_paid)} (${res.payment.payment_mode})`,
+        });
+      } catch (err) {
+        addToast({
+          type: "error",
+          message: err instanceof Error ? err.message : "Failed to record gold loan payment",
+        });
+      } finally {
+        setIsPaying(false);
+      }
+      return;
+    }
+
     const nextOutstanding = Math.max(0, outstandingPrincipal - principalAmount);
     const nextMonthlyInterest = Math.round(nextOutstanding * (loan.interestRatePA / 12 / 100));
-    const totalCollected = selectedRow.interestDue + principalAmount;
 
     let promotedNextDue = false;
     const nextSchedule: InstallmentRow[] = schedule.map((row) => {
@@ -222,34 +265,6 @@ export default function GoldLoanDetailPage() {
 
     setOutstandingPrincipal(nextOutstanding);
     setSchedule(nextSchedule);
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify({ outstandingPrincipal: nextOutstanding, schedule: nextSchedule })
-    );
-
-    // Sync collection into Gold Loan Book in localStorage
-    try {
-      const savedLedger = localStorage.getItem(LEDGER_STORAGE_KEY);
-      const currentLedger: LedgerEntryRecord[] = savedLedger ? JSON.parse(savedLedger) : MOCK_LEDGER;
-      const newEntry: LedgerEntryRecord = {
-        id: `led-${Date.now()}`,
-        voucherNo: `VCH-2026-${991 + currentLedger.length}`,
-        date: toIsoDate(new Date()),
-        ledgerCategory: "gold_loan",
-        accountHead: "Gold Loan Interest Income",
-        subLedger: loan.loanNo,
-        particulars: `${selectedRow.month} EMI (${collectionMethod}) — ${loan.memberName}${
-          principalAmount > 0 ? ` incl. ${formatINR(principalAmount)} principal` : ""
-        }`,
-        type: "Credit",
-        amount: totalCollected,
-        branch: "Tarka Main Office",
-      };
-      localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify([newEntry, ...currentLedger]));
-    } catch {
-      // ignore ledger sync error
-    }
-
     setSelectedRow(null);
     addToast({
       type: "success",
@@ -338,6 +353,25 @@ export default function GoldLoanDetailPage() {
 
   const paidCount = schedule.filter((r) => r.status === "Paid").length;
 
+  if (!loan) {
+    return (
+      <DashboardLayout>
+        <div className="space-y-4">
+          <Link
+            href="/gold-loans"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-primary-700 hover:underline"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Gold Loans
+          </Link>
+          <Card className="rounded-2xl p-8 text-center text-sm text-neutral-600">
+            {isLoadingLoan ? "Loading gold loan details..." : "Gold loan record not found."}
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   const kpis = [
     {
       label: "Sanctioned Loan",
@@ -409,6 +443,28 @@ export default function GoldLoanDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {isBackendSession && loan.status === "Pending Review" && (
+              <>
+                <Button
+                  size="sm"
+                  variant="success"
+                  disabled={isReviewing}
+                  icon={<CheckCircle2 className="h-4 w-4" />}
+                  onClick={() => handleReviewLoan("active")}
+                >
+                  Approve &amp; Activate
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={isReviewing}
+                  icon={<XCircle className="h-4 w-4" />}
+                  onClick={() => handleReviewLoan("rejected")}
+                >
+                  Reject
+                </Button>
+              </>
+            )}
             <Link href="/gold-loans">
               <Button
                 className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
@@ -547,11 +603,16 @@ export default function GoldLoanDetailPage() {
           size="md"
           footer={
             <>
-              <Button variant="outline" onClick={() => setSelectedRow(null)}>
+              <Button variant="outline" disabled={isPaying} onClick={() => setSelectedRow(null)}>
                 Cancel
               </Button>
-              <Button type="submit" form="gold-emi-form" icon={<CheckCircle2 className="h-4 w-4" />}>
-                Confirm &amp; Collect
+              <Button
+                type="submit"
+                form="gold-emi-form"
+                disabled={isPaying}
+                icon={<CheckCircle2 className="h-4 w-4" />}
+              >
+                {isPaying ? "Recording..." : "Confirm & Collect"}
               </Button>
             </>
           }

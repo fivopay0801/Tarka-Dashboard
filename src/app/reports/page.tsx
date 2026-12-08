@@ -1,12 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { BookOpen, ChevronRight, Coins, Download, FileText, Landmark, PieChart, Users } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Breadcrumbs } from "@/components/ui";
+import { Breadcrumbs, useToast } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { REPORT_TILES, type ReportTypeId } from "@/lib/reportsMeta";
+import { REPORT_TILES, type ReportTileMeta, type ReportTypeId } from "@/lib/reportsMeta";
+import { tarkaApi } from "@/services/tarkaApi";
 
 const TILE_ICONS: Record<ReportTypeId, React.ReactNode> = {
   kyc: <Users className="h-5 w-5" />,
@@ -17,13 +19,42 @@ const TILE_ICONS: Record<ReportTypeId, React.ReactNode> = {
 };
 
 export default function ReportsPage() {
+  const { isBackendSession } = useAuth();
   const { t } = useLanguage();
-  const totalRecords = REPORT_TILES.reduce((sum, tile) => sum + tile.recordCount, 0);
+  const { addToast } = useToast();
+  const [tiles, setTiles] = useState<ReportTileMeta[]>(REPORT_TILES);
+
+  useEffect(() => {
+    if (!isBackendSession) {
+      setTiles(REPORT_TILES);
+      return;
+    }
+    let cancelled = false;
+    tarkaApi
+      .getReportsSummary()
+      .then((liveTiles) => {
+        if (!cancelled && Array.isArray(liveTiles)) {
+          setTiles(liveTiles);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load reports summary",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, addToast]);
+
+  const totalRecords = tiles.reduce((sum, tile) => sum + tile.recordCount, 0);
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        {/* Hero Banner */}
         <div className="rounded-2xl bg-linear-to-r from-[#0A2463] via-[#1340A8] to-[#1D5BF2] p-6 text-white shadow-stripe flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <Breadcrumbs
@@ -42,7 +73,6 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {/* Clean 3-Card Summary */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-2xl border p-5 shadow-xs bg-linear-to-br from-blue-50 via-white to-blue-50/60 border-blue-200/80">
             <div className="flex items-center gap-2.5 mb-2.5">
@@ -51,7 +81,7 @@ export default function ReportsPage() {
               </div>
               <p className="text-xs font-bold text-neutral-700">Report Categories</p>
             </div>
-            <p className="text-2xl font-extrabold text-neutral-900">{REPORT_TILES.length}</p>
+            <p className="text-2xl font-extrabold text-neutral-900">{tiles.length}</p>
             <p className="text-xs text-neutral-500 mt-1.5">KYC, Shares, FD, Gold Loans &amp; Ledger</p>
           </div>
 
@@ -78,7 +108,6 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {/* Clean Report Tiles Grid */}
         <div className="space-y-3">
           <div>
             <h2 className="text-base font-extrabold text-neutral-900">Choose a Report to Open</h2>
@@ -88,7 +117,7 @@ export default function ReportsPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {REPORT_TILES.map((tile) => (
+            {tiles.map((tile) => (
               <Link
                 key={tile.id}
                 href={`/reports/${tile.id}`}

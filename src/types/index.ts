@@ -97,24 +97,6 @@ export interface FdProductRecord {
   status: "Active" | "Inactive";
 }
 
-export interface GoldLoanProductRecord {
-  id: string;
-  code: string;
-  name: string;
-  interestRatePA: number;
-  penalInterestPA: number;
-  maxLtvPercent: number;
-  allowedPurities: string;
-  minAmount: number;
-  maxAmount: number;
-  minTenureMonths: number;
-  maxTenureMonths: number;
-  minPrincipalPayment: number;
-  processingFeeLabel: string;
-  monthlyInterestMandatory: boolean;
-  status: "Active" | "Inactive";
-}
-
 export interface GoldLoanRecord {
   id: string;
   loanNo: string;
@@ -153,7 +135,7 @@ export interface LedgerEntryRecord {
   branch: string;
 }
 
-export type DisbursementMethod = "IMPS" | "NEFT" | "RTGS" | "UPI" | "Cash" | "Cheque";
+export type DisbursementMethod = "IMPS" | "NEFT" | "RTGS" | "UPI" | "Cash" | "Cheque" | "Bank Transfer";
 
 export interface LoanDisbursementRecord {
   id: string;
@@ -168,6 +150,8 @@ export interface LoanDisbursementRecord {
   approvedDate: string;
   approvedBy: string;
   status: "Pending Disbursement" | "Disbursed";
+  paidToName?: string;
+  disbursedAmount?: number;
   payoutMethod?: DisbursementMethod;
   bankName?: string;
   accountHolderName?: string;
@@ -176,6 +160,7 @@ export interface LoanDisbursementRecord {
   upiId?: string;
   chequeNumber?: string;
   utrReference?: string;
+  remarks?: string;
   disbursedAt?: string;
   disbursedBy?: string;
 }
