@@ -3,9 +3,9 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Calendar, CheckCircle2, Landmark, Percent, Power } from "lucide-react";
+import { ArrowLeft, Calendar, CheckCircle2, Landmark, Pencil, Percent, Power, ShieldCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Badge, Breadcrumbs, Button, Card, useToast } from "@/components/ui";
+import { Badge, Breadcrumbs, Button, Card, Input, Modal, Select, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { mapBackendFdProduct, tarkaApi } from "@/services/tarkaApi";
 import { formatINR } from "@/lib/utils";
@@ -13,10 +13,23 @@ import type { FdProductRecord } from "@/types";
 
 export default function FdProductDetailPage() {
   const params = useParams<{ id: string }>();
-  const { isBackendSession } = useAuth();
+  const { isBackendSession, can } = useAuth();
   const { addToast } = useToast();
   const [products, setProducts] = useState<FdProductRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isToggling, setIsToggling] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const [editForm, setEditForm] = useState({
+    name: "",
+    interestRatePA: "",
+    tenureMonths: "",
+    minAmount: "",
+    maxAmount: "",
+    payoutMode: "All Modes" as FdProductRecord["payoutMode"],
+    prematurePayoutPercent: "60",
+  });
 
   useEffect(() => {
     if (!isBackendSession) {
@@ -30,8 +43,13 @@ export default function FdProductDetailPage() {
       .then((rows) => {
         if (!cancelled) setProducts(rows.map(mapBackendFdProduct));
       })
-      .catch(() => {
-        // ignore
+      .catch((err) => {
+        if (!cancelled) {
+          addToast({
+            type: "error",
+            message: err instanceof Error ? err.message : "Failed to load FD product",
+          });
+        }
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -39,41 +57,116 @@ export default function FdProductDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [isBackendSession]);
+  }, [isBackendSession, addToast]);
 
-  const product = products.find((p) => p.id === params.id) || products[0];
+  const product = products.find((p) => p.id === params.id) || null;
+  const canManage = can("deposits:create");
 
-  const handleToggleStatus = async () => {
+  const openEditModal = () => {
     if (!product) return;
-    const nextStatus: FdProductRecord["status"] = product.status === "Active" ? "Inactive" : "Active";
-    if (isBackendSession) {
-      try {
-        const updated = await tarkaApi.updateFdProduct(product.id, {
-          is_active: nextStatus === "Active",
-        });
-        const mapped = mapBackendFdProduct(updated);
-        setProducts((prev) => prev.map((p) => (p.id === product.id ? mapped : p)));
-        addToast({
-          type: nextStatus === "Active" ? "success" : "info",
-          message: `${product.name} marked as ${nextStatus}`,
-        });
-      } catch (err) {
-        addToast({
-          type: "error",
-          message: err instanceof Error ? err.message : "Failed to update FD product status",
-        });
-      }
+    setEditForm({
+      name: product.name,
+      interestRatePA: String(product.interestRatePA),
+      tenureMonths: String(product.tenureMonths),
+      minAmount: String(product.minAmount),
+      maxAmount: product.maxAmount !== null ? String(product.maxAmount) : "",
+      payoutMode: product.payoutMode,
+      prematurePayoutPercent: String(product.prematurePayoutPercent),
+    });
+    setIsEditOpen(true);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!product || isSaving || !isBackendSession) return;
+
+    const rate = Number(editForm.interestRatePA);
+    const tenure = Number(editForm.tenureMonths);
+    const minAmt = Number(editForm.minAmount);
+    const maxAmt = editForm.maxAmount.trim() !== "" ? Number(editForm.maxAmount) : null;
+    const payoutPct = Number(editForm.prematurePayoutPercent);
+    const penaltyPct = Math.round((100 - payoutPct) * 100) / 100;
+
+    if (!editForm.name.trim()) {
+      addToast({ type: "error", message: "Product name is required" });
+      return;
+    }
+    if (!Number.isFinite(rate) || rate <= 0 || rate > 50) {
+      addToast({ type: "error", message: "Interest rate must be between 0.01% and 50%" });
+      return;
+    }
+    if (!Number.isInteger(tenure) || tenure < 1) {
+      addToast({ type: "error", message: "Tenure must be a positive whole number of months" });
+      return;
+    }
+    if (!Number.isFinite(minAmt) || minAmt <= 0) {
+      addToast({ type: "error", message: "Minimum amount must be greater than ₹0" });
+      return;
+    }
+    if (maxAmt !== null && (!Number.isFinite(maxAmt) || maxAmt < minAmt)) {
+      addToast({ type: "error", message: "Maximum amount must be >= Minimum amount" });
+      return;
+    }
+    if (!Number.isFinite(payoutPct) || payoutPct < 0 || payoutPct > 100) {
+      addToast({ type: "error", message: "Premature payout % must be between 0 and 100" });
       return;
     }
 
-    const nextProducts = products.map((p) =>
-      p.id === product.id ? { ...p, status: nextStatus } : p
-    );
-    setProducts(nextProducts);
-    addToast({
-      type: nextStatus === "Active" ? "success" : "info",
-      message: `${product.name} marked as ${nextStatus}`,
-    });
+    const payout_type =
+      editForm.payoutMode === "At Maturity"
+        ? "maturity"
+        : editForm.payoutMode === "Monthly"
+        ? "monthly"
+        : "both";
+
+    setIsSaving(true);
+    try {
+      const updated = await tarkaApi.updateFdProduct(product.id, {
+        name: editForm.name.trim(),
+        interest_rate: rate,
+        tenure_months: tenure,
+        min_amount: minAmt,
+        max_amount: maxAmt,
+        payout_type,
+        premature_payout_percent: payoutPct,
+        premature_penalty_percent: penaltyPct,
+      });
+      const mapped = mapBackendFdProduct(updated);
+      setProducts((prev) => prev.map((p) => (p.id === product.id ? mapped : p)));
+      setIsEditOpen(false);
+      addToast({ type: "success", message: `Updated FD Product "${mapped.name}"` });
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to update FD product",
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleToggleStatus = async () => {
+    if (!product || isToggling || !isBackendSession) return;
+    const nextStatus: FdProductRecord["status"] = product.status === "Active" ? "Inactive" : "Active";
+    setIsToggling(true);
+    try {
+      const updated = await tarkaApi.updateFdProduct(product.id, {
+        is_active: nextStatus === "Active",
+      });
+      const mapped = mapBackendFdProduct(updated);
+      setProducts((prev) => prev.map((p) => (p.id === product.id ? mapped : p)));
+      addToast({
+        type: nextStatus === "Active" ? "success" : "info",
+        message: `${mapped.name} marked as ${nextStatus}`,
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to update FD product status",
+      });
+    } finally {
+      setIsToggling(false);
+    }
   };
 
   if (!product) {
@@ -95,6 +188,8 @@ export default function FdProductDetailPage() {
     );
   }
 
+  const editPenaltyPreview = Math.max(0, Math.round((100 - (Number(editForm.prematurePayoutPercent) || 0)) * 100) / 100);
+
   return (
     <DashboardLayout>
       <div className="w-full space-y-5">
@@ -115,7 +210,7 @@ export default function FdProductDetailPage() {
               </Badge>
             </div>
             <p className="text-sm text-blue-100">
-              Scheme Code: <span className="font-mono font-bold">{product.code}</span> • Tarka Urban Co-op Credit Society Ltd.
+              Scheme Code: <span className="font-mono font-bold">{product.code}</span> • FD products can only be deactivated (never deleted) to protect existing member deposits.
             </p>
           </div>
 
@@ -128,18 +223,29 @@ export default function FdProductDetailPage() {
                 Back to Products
               </Button>
             </Link>
-            <Button
-              variant={product.status === "Active" ? "danger" : "success"}
-              className="font-bold shadow-sm"
-              icon={<Power className="h-4 w-4" />}
-              onClick={handleToggleStatus}
-            >
-              {product.status === "Active" ? "Deactivate Product" : "Activate Product"}
-            </Button>
+            {canManage && (
+              <>
+                <Button
+                  className="bg-white text-primary-800 hover:bg-blue-50 font-bold"
+                  icon={<Pencil className="h-4 w-4" />}
+                  onClick={openEditModal}
+                >
+                  Edit Product
+                </Button>
+                <Button
+                  variant={product.status === "Active" ? "danger" : "success"}
+                  className="font-bold shadow-sm"
+                  disabled={isToggling}
+                  icon={<Power className="h-4 w-4" />}
+                  onClick={handleToggleStatus}
+                >
+                  {product.status === "Active" ? "Deactivate Product" : "Activate Product"}
+                </Button>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Highlight KPIs */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-2xl border p-4 shadow-xs bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80">
             <div className="flex items-center gap-2.5 mb-2">
@@ -149,7 +255,7 @@ export default function FdProductDetailPage() {
               <p className="text-xs font-bold text-neutral-700">Interest Rate</p>
             </div>
             <p className="text-2xl font-extrabold text-neutral-900">{product.interestRatePA}% P.A.</p>
-            <p className="text-xs text-neutral-500 mt-1">Per annum return rate</p>
+            <p className="text-xs text-neutral-500 mt-1">Inherited automatically on FD booking</p>
           </div>
 
           <div className="rounded-2xl border p-4 shadow-xs bg-linear-to-br from-violet-50 via-white to-violet-50/70 border-violet-200/80">
@@ -157,10 +263,10 @@ export default function FdProductDetailPage() {
               <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-violet-100 text-violet-700">
                 <Landmark className="h-4 w-4" />
               </div>
-              <p className="text-xs font-bold text-neutral-700">Amount Limits</p>
+              <p className="text-xs font-bold text-neutral-700">Deposit Limits</p>
             </div>
             <p className="text-xl font-extrabold text-neutral-900">
-              {formatINR(product.minAmount)} – {formatINR(product.maxAmount)}
+              {formatINR(product.minAmount)} – {product.maxAmount !== null ? formatINR(product.maxAmount) : "No Limit"}
             </p>
             <p className="text-xs text-neutral-500 mt-1">Minimum to Maximum principal</p>
           </div>
@@ -170,19 +276,16 @@ export default function FdProductDetailPage() {
               <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-emerald-100 text-emerald-700">
                 <Calendar className="h-4 w-4" />
               </div>
-              <p className="text-xs font-bold text-neutral-700">Tenure Range</p>
+              <p className="text-xs font-bold text-neutral-700">Fixed Tenure</p>
             </div>
-            <p className="text-2xl font-extrabold text-neutral-900">
-              {product.minTenureMonths} – {product.maxTenureMonths} Months
-            </p>
-            <p className="text-xs text-neutral-500 mt-1">Permitted deposit duration</p>
+            <p className="text-2xl font-extrabold text-neutral-900">{product.tenureMonths} Months</p>
+            <p className="text-xs text-neutral-500 mt-1">Fixed scheme duration</p>
           </div>
         </div>
 
-        {/* Detailed Parameter Breakdown */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <Card className="lg:col-span-2 rounded-2xl space-y-4">
-            <h2 className="text-base font-bold text-neutral-900">FD Product Specifications</h2>
+            <h2 className="text-base font-bold text-neutral-900">FD Product Specifications &amp; Penalty Policy</h2>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div className="p-3.5 rounded-xl bg-neutral-50 border border-border-light">
                 <dt className="text-xs text-neutral-500">Product Name</dt>
@@ -198,19 +301,31 @@ export default function FdProductDetailPage() {
               </div>
               <div className="p-3.5 rounded-xl bg-neutral-50 border border-border-light">
                 <dt className="text-xs text-neutral-500">Maximum Deposit Amount</dt>
-                <dd className="font-bold text-neutral-900 mt-0.5">{formatINR(product.maxAmount)}</dd>
-              </div>
-              <div className="p-3.5 rounded-xl bg-neutral-50 border border-border-light">
-                <dt className="text-xs text-neutral-500">Tenure Bounds</dt>
                 <dd className="font-bold text-neutral-900 mt-0.5">
-                  {product.minTenureMonths} Months to {product.maxTenureMonths} Months
+                  {product.maxAmount !== null ? formatINR(product.maxAmount) : "No Upper Limit"}
                 </dd>
               </div>
               <div className="p-3.5 rounded-xl bg-neutral-50 border border-border-light">
-                <dt className="text-xs text-neutral-500">Interest Payout Mode</dt>
+                <dt className="text-xs text-neutral-500">Fixed Tenure</dt>
+                <dd className="font-bold text-neutral-900 mt-0.5">{product.tenureMonths} Months</dd>
+              </div>
+              <div className="p-3.5 rounded-xl bg-neutral-50 border border-border-light">
+                <dt className="text-xs text-neutral-500">Allowed Payout Mode</dt>
                 <dd className="font-bold text-neutral-900 mt-0.5">{product.payoutMode}</dd>
               </div>
             </dl>
+
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 flex items-start gap-3">
+              <ShieldCheck className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs text-amber-950">
+                <p className="font-extrabold">Premature Closure Rule (Pre-Decided)</p>
+                <p>
+                  If a member closes their FD before maturity, they receive{" "}
+                  <strong>{product.prematurePayoutPercent}%</strong> of accrued interest earned on their principal till that date, and{" "}
+                  <strong>{product.prematurePenaltyPercent}%</strong> is deducted as premature closure penalty.
+                </p>
+              </div>
+            </div>
           </Card>
 
           <Card className="rounded-2xl space-y-4 flex flex-col justify-between bg-linear-to-b from-blue-50/50 to-white border-blue-200/80">
@@ -223,8 +338,8 @@ export default function FdProductDetailPage() {
               </div>
               <p className="text-xs text-neutral-600 leading-relaxed">
                 {product.status === "Active"
-                  ? "This FD product is currently active and selectable when booking new member Fixed Deposits."
-                  : "This FD product is deactivated and hidden from new FD bookings until reactivated."}
+                  ? "This FD product is active and selectable when booking new member Fixed Deposits."
+                  : "This FD product is deactivated and hidden from new FD bookings. Existing FDs remain intact."}
               </p>
               <div className="p-3 rounded-xl bg-white border border-border-light flex items-center gap-2.5 text-xs text-neutral-700">
                 <CheckCircle2
@@ -232,20 +347,23 @@ export default function FdProductDetailPage() {
                     product.status === "Active" ? "text-success-600" : "text-neutral-400"
                   }`}
                 />
-                <span>Synced with Book New FD scheme selector</span>
+                <span>Terms automatically lock on FD booking</span>
               </div>
             </div>
 
             <div className="space-y-2.5 pt-2">
-              <Button
-                fullWidth
-                variant={product.status === "Active" ? "danger" : "success"}
-                icon={<Power className="h-4 w-4" />}
-                onClick={handleToggleStatus}
-              >
-                {product.status === "Active" ? "Deactivate FD Product" : "Activate FD Product"}
-              </Button>
-              {product.status === "Active" && (
+              {canManage && (
+                <Button
+                  fullWidth
+                  variant={product.status === "Active" ? "danger" : "success"}
+                  disabled={isToggling}
+                  icon={<Power className="h-4 w-4" />}
+                  onClick={handleToggleStatus}
+                >
+                  {product.status === "Active" ? "Deactivate FD Product" : "Activate FD Product"}
+                </Button>
+              )}
+              {product.status === "Active" && canManage && (
                 <Link href="/deposits/add" className="block">
                   <Button fullWidth variant="outline">
                     Book FD with This Product
@@ -255,6 +373,98 @@ export default function FdProductDetailPage() {
             </div>
           </Card>
         </div>
+
+        <Modal
+          isOpen={isEditOpen}
+          onClose={() => {
+            if (!isSaving) setIsEditOpen(false);
+          }}
+          title="Edit FD Product Terms"
+          subtitle="Updates apply only to newly booked FDs; existing FDs retain their original snapshotted terms."
+          icon={<Pencil className="h-5 w-5" />}
+          size="lg"
+          footer={
+            <>
+              <Button variant="outline" disabled={isSaving} onClick={() => setIsEditOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" form="edit-fd-product-form" disabled={isSaving}>
+                {isSaving ? "Saving..." : "Save Changes"}
+              </Button>
+            </>
+          }
+        >
+          <form id="edit-fd-product-form" onSubmit={handleSaveEdit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <Input
+                label="FD Product Name *"
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                required
+              />
+              <Input
+                label="Interest Rate (% P.A.) *"
+                type="number"
+                step="0.05"
+                min="0.1"
+                max="50"
+                value={editForm.interestRatePA}
+                onChange={(e) => setEditForm({ ...editForm, interestRatePA: e.target.value })}
+                required
+              />
+              <Input
+                label="Fixed Tenure (Months) *"
+                type="number"
+                min={1}
+                step={1}
+                value={editForm.tenureMonths}
+                onChange={(e) => setEditForm({ ...editForm, tenureMonths: e.target.value })}
+                required
+              />
+              <Select
+                label="Allowed Payout Mode"
+                value={editForm.payoutMode}
+                onChange={(e) => setEditForm({ ...editForm, payoutMode: e.target.value as FdProductRecord["payoutMode"] })}
+                options={[
+                  { label: "All Modes (Maturity & Monthly)", value: "All Modes" },
+                  { label: "At Maturity Only", value: "At Maturity" },
+                  { label: "Monthly Interest Only", value: "Monthly" },
+                ]}
+              />
+              <Input
+                label="Minimum Amount (₹) *"
+                type="number"
+                min={1}
+                value={editForm.minAmount}
+                onChange={(e) => setEditForm({ ...editForm, minAmount: e.target.value })}
+                required
+              />
+              <Input
+                label="Maximum Amount (₹)"
+                type="number"
+                min={1}
+                placeholder="Blank = No limit"
+                value={editForm.maxAmount}
+                onChange={(e) => setEditForm({ ...editForm, maxAmount: e.target.value })}
+              />
+              <Input
+                label="Premature Payable Interest (%) *"
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                value={editForm.prematurePayoutPercent}
+                onChange={(e) => setEditForm({ ...editForm, prematurePayoutPercent: e.target.value })}
+                required
+              />
+              <Input
+                label="Premature Penalty (%)"
+                value={`${editPenaltyPreview}%`}
+                disabled
+              />
+            </div>
+          </form>
+        </Modal>
       </div>
     </DashboardLayout>
   );

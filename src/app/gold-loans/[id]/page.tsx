@@ -8,10 +8,16 @@ import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
   Breadcrumbs,
+  buildPaymentDetailsPayload,
   Button,
   Card,
+  createEmptyDenominations,
+  createEmptyPaymentDetails,
   Input,
+  isPaymentModeValid,
   Modal,
+  PAYMENT_MODE_OPTIONS,
+  PaymentModeDetailsInput,
   Select,
   Table,
   useToast,
@@ -20,7 +26,12 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { GoldLoanRecord } from "@/types";
+import type {
+  CashDenominationsPayload,
+  GoldLoanRecord,
+  PaymentDetailsPayload,
+  PaymentMode,
+} from "@/types";
 
 interface InstallmentRow {
   installmentNo: number;
@@ -97,7 +108,13 @@ export default function GoldLoanDetailPage() {
   const [selectedRow, setSelectedRow] = useState<InstallmentRow | null>(null);
   const [paymentMode, setPaymentMode] = useState<"only_interest" | "interest_plus_principal">("only_interest");
   const [principalInput, setPrincipalInput] = useState("500");
-  const [collectionMethod, setCollectionMethod] = useState<"Cash" | "UPI" | "Bank Transfer">("Cash");
+  const [collectionMethod, setCollectionMethod] = useState<PaymentMode>("Cash");
+  const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [paymentDetails, setPaymentDetails] = useState<PaymentDetailsPayload>(
+    createEmptyPaymentDetails
+  );
 
   useEffect(() => {
     if (!isBackendSession) {
@@ -206,16 +223,30 @@ export default function GoldLoanDetailPage() {
     const totalCollected = selectedRow.interestDue + principalAmount;
 
     if (isBackendSession) {
+      if (!isPaymentModeValid(collectionMethod, paymentDetails, cashDenominations, totalCollected)) {
+        addToast({
+          type: "error",
+          message:
+            collectionMethod === "Cash"
+              ? `Cash denominations total (${formatINR(cashDenominations.total)}) must match payable amount (${formatINR(totalCollected)})`
+              : `Please complete all required ${collectionMethod} payment details`,
+        });
+        return;
+      }
       setIsPaying(true);
       try {
         const res = await tarkaApi.payGoldLoan(params.id, {
           amount: totalCollected,
           payment_mode: collectionMethod,
+          cash_denominations: collectionMethod === "Cash" ? cashDenominations : undefined,
+          payment_details: buildPaymentDetailsPayload(collectionMethod, paymentDetails),
         });
         const mapped = mapBackendGoldLoan(res.loan);
         setLoan(mapped);
         setOutstandingPrincipal(mapped.outstandingPrincipal);
         setSchedule(buildBackendSchedule(res.loan, mapped));
+        setCashDenominations(createEmptyDenominations());
+        setPaymentDetails(createEmptyPaymentDetails());
         setSelectedRow(null);
         addToast({
           type: "success",
@@ -600,7 +631,7 @@ export default function GoldLoanDetailPage() {
           title={selectedRow ? `Collect EMI — ${selectedRow.month}` : "Collect EMI"}
           subtitle={`${loan.loanNo} • ${loan.memberName} (${loan.memberId})`}
           icon={<Banknote className="h-5 w-5" />}
-          size="md"
+          size="lg"
           footer={
             <>
               <Button variant="outline" disabled={isPaying} onClick={() => setSelectedRow(null)}>
@@ -609,7 +640,21 @@ export default function GoldLoanDetailPage() {
               <Button
                 type="submit"
                 form="gold-emi-form"
-                disabled={isPaying}
+                disabled={
+                  isPaying ||
+                  !selectedRow ||
+                  !isPaymentModeValid(
+                    collectionMethod,
+                    paymentDetails,
+                    cashDenominations,
+                    Math.round(
+                      selectedRow.interestDue +
+                        (paymentMode === "interest_plus_principal"
+                          ? Math.max(0, Number(principalInput) || 0)
+                          : 0)
+                    )
+                  )
+                }
                 icon={<CheckCircle2 className="h-4 w-4" />}
               >
                 {isPaying ? "Recording..." : "Confirm & Collect"}
@@ -678,12 +723,8 @@ export default function GoldLoanDetailPage() {
                 <Select
                   label="Payment Mode"
                   value={collectionMethod}
-                  onChange={(e) => setCollectionMethod(e.target.value as "Cash" | "UPI" | "Bank Transfer")}
-                  options={[
-                    { label: "Cash", value: "Cash" },
-                    { label: "UPI", value: "UPI" },
-                    { label: "Bank Transfer", value: "Bank Transfer" },
-                  ]}
+                  onChange={(e) => setCollectionMethod(e.target.value as PaymentMode)}
+                  options={PAYMENT_MODE_OPTIONS}
                 />
               </div>
 
@@ -696,6 +737,19 @@ export default function GoldLoanDetailPage() {
                   )}
                 </span>
               </div>
+
+              <PaymentModeDetailsInput
+                mode={collectionMethod}
+                value={paymentDetails}
+                onChange={setPaymentDetails}
+                cashDenominations={cashDenominations}
+                onCashDenominationsChange={setCashDenominations}
+                targetAmount={
+                  selectedRow.interestDue +
+                  (paymentMode === "interest_plus_principal" ? Math.max(0, Number(principalInput) || 0) : 0)
+                }
+                direction="in"
+              />
             </form>
           )}
         </Modal>

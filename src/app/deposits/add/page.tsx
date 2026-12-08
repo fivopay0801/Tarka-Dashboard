@@ -1,14 +1,59 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Landmark } from "lucide-react";
+import { CheckCircle2, Info, Landmark, ShieldCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Breadcrumbs, Button, Card, Input, Select, useToast } from "@/components/ui";
+import {
+  Breadcrumbs,
+  buildPaymentDetailsPayload,
+  Button,
+  Card,
+  createEmptyDenominations,
+  createEmptyPaymentDetails,
+  Input,
+  isPaymentModeValid,
+  PaymentModeDetailsInput,
+  Select,
+  useToast,
+} from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { mapBackendFdProduct, mapMemberToCustomer, tarkaApi } from "@/services/tarkaApi";
-import { formatINR } from "@/lib/utils";
-import type { CustomerRecord, FdProductRecord } from "@/types";
+import { formatDateIN, formatINR } from "@/lib/utils";
+import type {
+  CashDenominationsPayload,
+  CustomerRecord,
+  FdProductRecord,
+  PaymentDetailsPayload,
+  PaymentMode,
+} from "@/types";
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+function computeMaturityPreview(
+  principal: number,
+  tenureMonths: number,
+  ratePA: number,
+  payoutType: "maturity" | "monthly"
+) {
+  if (!Number.isFinite(principal) || principal <= 0 || tenureMonths <= 0 || ratePA <= 0) {
+    return { expectedInterest: 0, maturityAmount: 0 };
+  }
+  const years = tenureMonths / 12;
+  let maturityAmount = principal;
+  if (payoutType === "maturity") {
+    const quarters = tenureMonths / 3;
+    maturityAmount = round2(principal * Math.pow(1 + ratePA / 100 / 4, quarters));
+  } else {
+    const simpleInterest = round2(principal * (ratePA / 100) * years);
+    maturityAmount = round2(principal + simpleInterest);
+  }
+  return {
+    expectedInterest: round2(Math.max(0, maturityAmount - principal)),
+    maturityAmount,
+  };
+}
 
 export default function AddDepositPage() {
   const router = useRouter();
@@ -17,20 +62,31 @@ export default function AddDepositPage() {
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [products, setProducts] = useState<FdProductRecord[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
+  const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     memberId: "",
     principal: "100000",
-    tenureMonths: "12",
-    interestRatePA: "",
     payoutFrequency: "maturity" as "maturity" | "monthly",
     nominee: "",
+    paymentMode: "Cash" as PaymentMode,
   });
 
+  const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [paymentDetails, setPaymentDetails] = useState<PaymentDetailsPayload>(
+    createEmptyPaymentDetails
+  );
+
   useEffect(() => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     Promise.all([tarkaApi.getMembers(), tarkaApi.getFdProducts()])
       .then(([memberRows, productRows]) => {
         if (cancelled) return;
@@ -51,8 +107,7 @@ export default function AddDepositPage() {
           setSelectedProductId(first.id);
           setForm((prev) => ({
             ...prev,
-            interestRatePA: String(first.interestRatePA),
-            tenureMonths: String(first.minTenureMonths),
+            principal: String(Math.max(first.minAmount, Number(prev.principal) || first.minAmount)),
             payoutFrequency: first.payoutMode === "Monthly" ? "monthly" : "maturity",
           }));
         }
@@ -64,13 +119,16 @@ export default function AddDepositPage() {
             message: err instanceof Error ? err.message : "Failed to load members or FD products",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, [isBackendSession, addToast]);
 
-  const selectedProduct = products.find((p) => p.id === selectedProductId) || products[0];
+  const selectedProduct = products.find((p) => p.id === selectedProductId) || products[0] || null;
 
   const handleProductChange = (productId: string) => {
     setSelectedProductId(productId);
@@ -78,55 +136,98 @@ export default function AddDepositPage() {
     if (prod) {
       setForm((prev) => ({
         ...prev,
-        interestRatePA: String(prod.interestRatePA),
-        tenureMonths: String(prod.minTenureMonths),
         payoutFrequency: prod.payoutMode === "Monthly" ? "monthly" : "maturity",
       }));
     }
   };
 
+  const principalNum = Number(form.principal) || 0;
+  const { expectedInterest, maturityAmount } = useMemo(() => {
+    if (!selectedProduct) return { expectedInterest: 0, maturityAmount: 0 };
+    return computeMaturityPreview(
+      principalNum,
+      selectedProduct.tenureMonths,
+      selectedProduct.interestRatePA,
+      form.payoutFrequency
+    );
+  }, [selectedProduct, principalNum, form.payoutFrequency]);
+
+  const estimatedMaturityDate = useMemo(() => {
+    if (!selectedProduct) return "—";
+    const dt = new Date();
+    dt.setMonth(dt.getMonth() + selectedProduct.tenureMonths);
+    return formatDateIN(dt.toISOString().slice(0, 10));
+  }, [selectedProduct]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || !isBackendSession) return;
 
-    const principalNum = Number(form.principal);
+    if (!form.memberId || !selectedProduct) {
+      addToast({ type: "error", message: "Please select both a member and an active FD product" });
+      return;
+    }
+
     if (!Number.isFinite(principalNum) || principalNum <= 0) {
       addToast({ type: "error", message: "Please enter a valid deposit amount" });
       return;
     }
-
-    if (isBackendSession) {
-      if (!form.memberId || !selectedProductId) {
-        addToast({ type: "error", message: "Please select both a member and an active FD product" });
-        return;
-      }
-      setIsSubmitting(true);
-      try {
-        const created = await tarkaApi.openFixedDeposit({
-          member_id: form.memberId,
-          fd_product_id: Number(selectedProductId),
-          principal_amount: principalNum,
-          payout_type: form.payoutFrequency,
-          nominee_name: form.nominee.trim() || undefined,
-        });
-        addToast({
-          type: "success",
-          message: `Fixed Deposit ${created.fd_number} booked successfully`,
-        });
-        router.push("/deposits");
-      } catch (err) {
-        addToast({
-          type: "error",
-          message: err instanceof Error ? err.message : "Failed to book Fixed Deposit",
-        });
-      } finally {
-        setIsSubmitting(false);
-      }
+    if (principalNum < selectedProduct.minAmount) {
+      addToast({
+        type: "error",
+        message: `Minimum deposit for ${selectedProduct.name} is ${formatINR(selectedProduct.minAmount)}`,
+      });
+      return;
+    }
+    if (selectedProduct.maxAmount !== null && principalNum > selectedProduct.maxAmount) {
+      addToast({
+        type: "error",
+        message: `Maximum deposit for ${selectedProduct.name} is ${formatINR(selectedProduct.maxAmount)}`,
+      });
       return;
     }
 
-    addToast({ type: "success", message: "FD booking UI submitted (frontend preview only)" });
-    router.push("/deposits");
+    if (!isPaymentModeValid(form.paymentMode, paymentDetails, cashDenominations, principalNum)) {
+      addToast({
+        type: "error",
+        message:
+          form.paymentMode === "Cash"
+            ? `Cash denominations total (${formatINR(cashDenominations.total)}) must equal deposit amount (${formatINR(principalNum)})`
+            : `Please complete all required ${form.paymentMode} payment details`,
+      });
+      return;
+    }
+
+    if (form.paymentMode === "Cash" && !Number.isInteger(principalNum)) {
+      addToast({ type: "error", message: "Cash deposits must be a whole rupee amount" });
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const created = await tarkaApi.openFixedDeposit({
+        member_id: form.memberId,
+        fd_product_id: Number(selectedProduct.id),
+        principal_amount: principalNum,
+        payout_type: form.payoutFrequency,
+        nominee_name: form.nominee.trim() || undefined,
+        payment_mode: form.paymentMode,
+        cash_denominations: form.paymentMode === "Cash" ? cashDenominations : undefined,
+        payment_details: buildPaymentDetailsPayload(form.paymentMode, paymentDetails),
+      });
+      addToast({
+        type: "success",
+        message: `Fixed Deposit ${created.fd_number} booked successfully (${form.paymentMode})`,
+      });
+      router.push("/deposits");
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to book Fixed Deposit",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const payoutOptions =
@@ -152,99 +253,205 @@ export default function AddDepositPage() {
               ]}
             />
             <h1 className="text-2xl font-extrabold text-white">Book Fixed Deposit (FD)</h1>
-            <p className="text-sm text-blue-100">Create a new Fixed Deposit account for a registered member.</p>
+            <p className="text-sm text-blue-100">
+              All rates, tenure, limits, and premature rules are automatically inherited from the selected FD product.
+            </p>
           </div>
           <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-white/15 items-center justify-center">
             <Landmark className="h-5 w-5 text-white" />
           </div>
         </div>
 
-        <form onSubmit={handleSubmit}>
-          <Card className="rounded-2xl space-y-4 border-t-4 border-t-violet-500">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Select
-                label="Member *"
-                value={form.memberId}
-                onChange={(e) => setForm({ ...form, memberId: e.target.value })}
-                options={customers.map((c) => ({
-                  label: `${c.fullName} (${c.memberId})`,
-                  value: c.memberId,
-                }))}
-              />
-              <Select
-                label="FD Product / Scheme *"
-                value={selectedProductId}
-                onChange={(e) => handleProductChange(e.target.value)}
-                options={products.map((p) => ({
-                  label: `${p.name} (${p.interestRatePA}% P.A.)`,
-                  value: p.id,
-                }))}
-              />
-            </div>
-
-            {selectedProduct && (
-              <div className="p-3 rounded-xl bg-violet-50 border border-violet-200 text-xs text-violet-900 flex flex-wrap items-center gap-4">
-                <span>
-                  <strong>Scheme:</strong> {selectedProduct.name}
-                </span>
-                <span>
-                  <strong>Amount Limit:</strong> {formatINR(selectedProduct.minAmount)} –{" "}
-                  {formatINR(selectedProduct.maxAmount)}
-                </span>
-                <span>
-                  <strong>Tenure:</strong> {selectedProduct.minTenureMonths} Months
-                </span>
+        {!isLoading && (customers.length === 0 || products.length === 0) ? (
+          <Card className="rounded-2xl p-6 space-y-3 border-amber-200 bg-amber-50/50">
+            <div className="flex items-start gap-3">
+              <Info className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-2 text-sm text-neutral-800">
+                <p className="font-bold">
+                  {products.length === 0
+                    ? "No Active FD Products Found"
+                    : "No Registered Members Found"}
+                </p>
+                <p className="text-xs text-neutral-600">
+                  {products.length === 0
+                    ? "Create or activate an FD product first so its interest rate, tenure, and penalty rules can be applied."
+                    : "Onboard a member first before booking a Fixed Deposit."}
+                </p>
+                <div className="flex gap-2 pt-1">
+                  {products.length === 0 && (
+                    <Link href="/deposits/products">
+                      <Button size="sm">Manage FD Products</Button>
+                    </Link>
+                  )}
+                  {customers.length === 0 && (
+                    <Link href="/customers/add">
+                      <Button size="sm" variant="outline">Onboard Member</Button>
+                    </Link>
+                  )}
+                </div>
               </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input
-                label="Deposit Amount (₹) *"
-                type="number"
-                min={selectedProduct?.minAmount || 1000}
-                max={selectedProduct?.maxAmount || undefined}
-                value={form.principal}
-                onChange={(e) => setForm({ ...form, principal: e.target.value })}
-                required
-              />
-              <Input
-                label="Tenure (Months)"
-                type="number"
-                value={form.tenureMonths}
-                disabled
-                helperText="Configured by selected FD product"
-              />
-              <Input
-                label="Interest Rate (% P.A.)"
-                value={form.interestRatePA}
-                disabled
-                helperText="Auto-loaded from selected FD product"
-              />
-              <Select
-                label="Interest Payout Mode"
-                value={form.payoutFrequency}
-                onChange={(e) =>
-                  setForm({ ...form, payoutFrequency: e.target.value as "maturity" | "monthly" })
-                }
-                options={payoutOptions}
-              />
-            </div>
-            <Input
-              label="Nominee Name"
-              placeholder="Optional nominee full name"
-              value={form.nominee}
-              onChange={(e) => setForm({ ...form, nominee: e.target.value })}
-            />
-            <div className="flex justify-end gap-3 pt-4 border-t border-border-light">
-              <Button type="button" variant="outline" onClick={() => router.push("/deposits")}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isSubmitting} icon={<CheckCircle2 className="h-4 w-4" />}>
-                {isSubmitting ? "Booking FD..." : "Book Fixed Deposit"}
-              </Button>
             </div>
           </Card>
-        </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <Card className="rounded-2xl space-y-5 border-t-4 border-t-violet-500">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Select
+                  label="Member *"
+                  value={form.memberId}
+                  onChange={(e) => setForm({ ...form, memberId: e.target.value })}
+                  options={customers.map((c) => ({
+                    label: `${c.fullName} (${c.memberId})`,
+                    value: c.memberId,
+                  }))}
+                />
+                <Select
+                  label="FD Product / Scheme *"
+                  value={selectedProduct?.id || ""}
+                  onChange={(e) => handleProductChange(e.target.value)}
+                  options={products.map((p) => ({
+                    label: `${p.name} — ${p.interestRatePA}% P.A. (${p.tenureMonths}m)`,
+                    value: p.id,
+                  }))}
+                />
+              </div>
+
+              {selectedProduct && (
+                <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-4 space-y-2 text-xs text-violet-950">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-extrabold text-sm text-violet-900">
+                      Inherited Terms: {selectedProduct.name} ({selectedProduct.code})
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-bold text-amber-900 bg-amber-100 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Premature Closure: {selectedProduct.prematurePayoutPercent}% Earned Interest Paid / {selectedProduct.prematurePenaltyPercent}% Penalty
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-5 text-violet-800">
+                    <span><strong>Rate:</strong> {selectedProduct.interestRatePA}% P.A.</span>
+                    <span><strong>Tenure:</strong> {selectedProduct.tenureMonths} Months</span>
+                    <span>
+                      <strong>Allowed Principal:</strong> {formatINR(selectedProduct.minAmount)} –{" "}
+                      {selectedProduct.maxAmount !== null ? formatINR(selectedProduct.maxAmount) : "No Upper Limit"}
+                    </span>
+                    <span><strong>Payout Mode:</strong> {selectedProduct.payoutMode}</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <Input
+                  label="Deposit Amount (₹) *"
+                  type="number"
+                  min={selectedProduct?.minAmount || 1}
+                  max={selectedProduct?.maxAmount ?? undefined}
+                  step={form.paymentMode === "Cash" ? 1 : "0.01"}
+                  value={form.principal}
+                  onChange={(e) => setForm({ ...form, principal: e.target.value })}
+                  required
+                />
+                <Input
+                  label="Tenure (Months)"
+                  value={selectedProduct ? `${selectedProduct.tenureMonths} Months` : "—"}
+                  disabled
+                  helperText="Locked by selected product"
+                />
+                <Input
+                  label="Interest Rate (% P.A.)"
+                  value={selectedProduct ? `${selectedProduct.interestRatePA}% P.A.` : "—"}
+                  disabled
+                  helperText="Locked by selected product"
+                />
+                <Select
+                  label="Interest Payout Mode"
+                  value={form.payoutFrequency}
+                  onChange={(e) =>
+                    setForm({ ...form, payoutFrequency: e.target.value as "maturity" | "monthly" })
+                  }
+                  options={payoutOptions}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Select
+                  label="Branch Receipt / Payment Mode *"
+                  value={form.paymentMode}
+                  onChange={(e) => setForm({ ...form, paymentMode: e.target.value as PaymentMode })}
+                  options={[
+                    { label: "Cash (Branch Counter)", value: "Cash" },
+                    { label: "UPI", value: "UPI" },
+                    { label: "Bank Transfer (NEFT / IMPS / RTGS)", value: "Bank Transfer" },
+                    { label: "Cheque", value: "Cheque" },
+                  ]}
+                />
+                <Input
+                  label="Nominee Name"
+                  placeholder="Optional nominee full name"
+                  value={form.nominee}
+                  onChange={(e) => setForm({ ...form, nominee: e.target.value })}
+                />
+              </div>
+
+              {selectedProduct && (
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 rounded-2xl border border-blue-200/80 bg-blue-50/40 p-4">
+                  <div>
+                    <p className="text-[11px] font-semibold text-neutral-500">Principal Amount</p>
+                    <p className="text-base font-extrabold text-neutral-900 mt-0.5">
+                      {formatINR(principalNum)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold text-neutral-500">Expected Total Interest</p>
+                    <p className="text-base font-extrabold text-primary-700 mt-0.5">
+                      {formatINR(expectedInterest)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold text-neutral-500">Maturity Value</p>
+                    <p className="text-base font-extrabold text-emerald-700 mt-0.5">
+                      {formatINR(maturityAmount)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold text-neutral-500">Maturity Date</p>
+                    <p className="text-base font-bold text-neutral-900 mt-0.5">
+                      {estimatedMaturityDate}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <PaymentModeDetailsInput
+                mode={form.paymentMode}
+                value={paymentDetails}
+                onChange={setPaymentDetails}
+                cashDenominations={cashDenominations}
+                onCashDenominationsChange={setCashDenominations}
+                targetAmount={principalNum}
+                direction="in"
+              />
+
+              <div className="flex justify-end gap-3 pt-4 border-t border-border-light">
+                <Button type="button" variant="outline" onClick={() => router.push("/deposits")}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    isSubmitting ||
+                    !form.memberId ||
+                    !selectedProduct ||
+                    principalNum <= 0 ||
+                    !isPaymentModeValid(form.paymentMode, paymentDetails, cashDenominations, principalNum)
+                  }
+                  icon={<CheckCircle2 className="h-4 w-4" />}
+                >
+                  {isSubmitting ? "Booking FD..." : "Book Fixed Deposit"}
+                </Button>
+              </div>
+            </Card>
+          </form>
+        )}
       </div>
     </DashboardLayout>
   );

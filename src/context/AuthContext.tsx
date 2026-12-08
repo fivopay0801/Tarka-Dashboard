@@ -10,6 +10,7 @@ import {
   hasPermission,
   RBAC_SCREEN_GROUPS,
   ROLE_DEFINITIONS,
+  ROUTE_PERMISSIONS,
   type RoleDefinition,
 } from "@/lib/rbac";
 import type { ActiveRole, AuthUser, BuiltInRole, Permission } from "@/types";
@@ -49,9 +50,8 @@ interface AuthContextValue {
   rolePermissions: Record<string, Permission[]>;
   loginWithBackend: (
     email: string,
-    password: string,
-    roleHint: BuiltInRole
-  ) => Promise<{ ok: boolean; error?: string }>;
+    password: string
+  ) => Promise<{ ok: boolean; error?: string; redirectTo?: string; user?: AuthUser }>;
   loginAsRole: (role: ActiveRole) => void;
   switchRole: (role: ActiveRole) => void;
   logout: () => void;
@@ -205,28 +205,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithBackend = useCallback(
     async (
       email: string,
-      password: string,
-      roleHint: BuiltInRole
-    ): Promise<{ ok: boolean; error?: string }> => {
+      password: string
+    ): Promise<{ ok: boolean; error?: string; redirectTo?: string; user?: AuthUser }> => {
       try {
-        if (roleHint === "admin") {
-          const res = await tarkaApi.loginDirector(email, password);
-          setAuthToken(res.token);
-          const mapped = mapDirectorToAuthUser(res.director);
-          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(mapped));
-          await fetchAndApplyBackendRbac().catch(() => {});
-          setUser(mapped);
-          setIsBackendSession(true);
-          return { ok: true };
-        }
-        const res = await tarkaApi.loginEmployee(email, password);
+        const res = await tarkaApi.loginStaff(email, password);
         setAuthToken(res.token);
-        const mapped = mapEmployeeToAuthUser(res.employee);
+        const mapped =
+          res.user_type === "director"
+            ? mapDirectorToAuthUser(res.user)
+            : mapEmployeeToAuthUser(res.user);
         localStorage.setItem(AUTH_USER_KEY, JSON.stringify(mapped));
-        await fetchAndApplyBackendRbac().catch(() => {});
+
+        let activeMatrix = rolePermissions;
+        try {
+          const backendRoles = await tarkaApi.getRbacRoles();
+          if (Array.isArray(backendRoles) && backendRoles.length > 0) {
+            const mappedRoles = backendRoles.map(mapBackendRbacRole);
+            setRoles(mappedRoles);
+            activeMatrix = buildMatrixFromRoles(mappedRoles);
+            setRolePermissions(activeMatrix);
+          }
+        } catch {
+          // Keep current RBAC matrix if roles endpoint is unreachable
+        }
+
+        const candidateHome = res.default_home || "/dashboard";
+        let redirectTo = "/dashboard";
+        if (canAccessRoute(mapped.role, candidateHome, activeMatrix)) {
+          redirectTo = candidateHome;
+        } else {
+          const firstPermitted = Object.keys(ROUTE_PERMISSIONS).find((route) =>
+            canAccessRoute(mapped.role, route, activeMatrix)
+          );
+          if (firstPermitted) {
+            redirectTo = firstPermitted;
+          }
+        }
+
         setUser(mapped);
         setIsBackendSession(true);
-        return { ok: true };
+        return { ok: true, redirectTo, user: mapped };
       } catch (err) {
         return {
           ok: false,
@@ -234,7 +252,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       }
     },
-    [fetchAndApplyBackendRbac]
+    [rolePermissions]
   );
 
   const loginAsRole = useCallback(

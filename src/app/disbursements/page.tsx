@@ -14,13 +14,17 @@ import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
   Breadcrumbs,
+  buildPaymentDetailsPayload,
   Button,
   Card,
+  createEmptyDenominations,
+  createEmptyPaymentDetails,
   Input,
   Modal,
   Select,
   Table,
   Tabs,
+  PaymentModeDetailsInput,
   useToast,
   type TableColumn,
 } from "@/components/ui";
@@ -35,7 +39,13 @@ import {
 } from "@/lib/reportExport";
 import { mapBackendDisbursement, tarkaApi } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { DisbursementMethod, LoanDisbursementRecord } from "@/types";
+import type {
+  CashDenominationsPayload,
+  DisbursementMethod,
+  LoanDisbursementRecord,
+  PaymentDetailsPayload,
+  PaymentMode,
+} from "@/types";
 
 const RECORD_MODES: DisbursementMethod[] = [
   "Bank Transfer",
@@ -66,6 +76,37 @@ export default function LoanDisbursementPage() {
     transactionId: "",
     remarks: "",
   });
+  const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [paymentDetails, setPaymentDetails] = useState<PaymentDetailsPayload>(
+    createEmptyPaymentDetails
+  );
+
+  const normalizedModeForDetails: PaymentMode =
+    recordForm.paymentMode === "Cash" ||
+    recordForm.paymentMode === "UPI" ||
+    recordForm.paymentMode === "Cheque"
+      ? recordForm.paymentMode
+      : "Bank Transfer";
+
+  const isDisbPaymentValid = (() => {
+    const amt = Math.round(Number(recordForm.disbursedAmount) || 0);
+    if (recordForm.paymentMode === "Cash") {
+      return amt > 0 && cashDenominations.total === amt;
+    }
+    if (recordForm.paymentMode === "UPI") {
+      return /^[^\s@]+@[^\s@]+$/.test((paymentDetails.upi_id || "").trim());
+    }
+    if (recordForm.paymentMode === "Cheque") {
+      return (
+        (paymentDetails.cheque_no || "").trim().length >= 4 &&
+        (paymentDetails.bank_name || "").trim().length >= 2 &&
+        Boolean((paymentDetails.cheque_date || "").trim())
+      );
+    }
+    return (paymentDetails.bank_name || "").trim().length >= 2;
+  })();
 
   useEffect(() => {
     if (!isBackendSession) return;
@@ -102,6 +143,8 @@ export default function LoanDisbursementPage() {
       transactionId: "",
       remarks: "",
     });
+    setCashDenominations(createEmptyDenominations());
+    setPaymentDetails(createEmptyPaymentDetails());
   };
 
   const handleSaveRecord = async (e: React.FormEvent) => {
@@ -129,17 +172,44 @@ export default function LoanDisbursementPage() {
     }
 
     if (isBackendSession) {
+      if (!isDisbPaymentValid) {
+        addToast({
+          type: "error",
+          message:
+            recordForm.paymentMode === "Cash"
+              ? `Cash denominations total (${formatINR(cashDenominations.total)}) must match disbursed amount (${formatINR(amountNum)})`
+              : `Please complete all required ${recordForm.paymentMode} payment details`,
+        });
+        return;
+      }
       setIsSaving(true);
       try {
+        const mergedDetails =
+          recordForm.paymentMode === "Cash"
+            ? undefined
+            : buildPaymentDetailsPayload(normalizedModeForDetails, {
+                ...paymentDetails,
+                transfer_type:
+                  recordForm.paymentMode === "IMPS" ||
+                  recordForm.paymentMode === "NEFT" ||
+                  recordForm.paymentMode === "RTGS"
+                    ? recordForm.paymentMode
+                    : paymentDetails.transfer_type || "NEFT",
+                transaction_id: txnId,
+              });
         const savedItem = await tarkaApi.recordDisbursement(selectedLoan.id, {
           paid_to_name: paidTo,
           disbursed_amount: amountNum,
           payment_mode: recordForm.paymentMode,
           transaction_id: txnId,
           remarks: recordForm.remarks.trim() || undefined,
+          cash_denominations: recordForm.paymentMode === "Cash" ? cashDenominations : undefined,
+          payment_details: mergedDetails,
         });
         const mapped = mapBackendDisbursement(savedItem);
         setRecords((prev) => prev.map((r) => (r.id === mapped.id ? mapped : r)));
+        setCashDenominations(createEmptyDenominations());
+        setPaymentDetails(createEmptyPaymentDetails());
         setSelectedLoan(null);
         setReceiptLoan(mapped);
         addToast({
@@ -549,7 +619,7 @@ export default function LoanDisbursementPage() {
             selectedLoan ? `${selectedLoan.memberName} (${selectedLoan.memberId}) • ${selectedLoan.schemeName}` : ""
           }
           icon={<Banknote className="h-5 w-5" />}
-          size="md"
+          size="lg"
           footer={
             <>
               <Button variant="outline" disabled={isSaving} onClick={() => setSelectedLoan(null)}>
@@ -559,7 +629,13 @@ export default function LoanDisbursementPage() {
                 type="submit"
                 form="record-disbursement-form"
                 variant="success"
-                disabled={isSaving}
+                disabled={
+                  isSaving ||
+                  !recordForm.paidToName.trim() ||
+                  !recordForm.transactionId.trim() ||
+                  (Number(recordForm.disbursedAmount) || 0) <= 0 ||
+                  !isDisbPaymentValid
+                }
                 icon={<CheckCircle2 className="h-4 w-4" />}
               >
                 {isSaving ? "Saving..." : "Save Disbursement Record"}
@@ -632,6 +708,17 @@ export default function LoanDisbursementPage() {
                 placeholder="Any notes for society register"
                 value={recordForm.remarks}
                 onChange={(e) => setRecordForm({ ...recordForm, remarks: e.target.value })}
+              />
+
+              <PaymentModeDetailsInput
+                mode={normalizedModeForDetails}
+                value={paymentDetails}
+                onChange={setPaymentDetails}
+                cashDenominations={cashDenominations}
+                onCashDenominationsChange={setCashDenominations}
+                targetAmount={Number(recordForm.disbursedAmount) || 0}
+                direction="out"
+                hideTransactionId
               />
             </form>
           )}

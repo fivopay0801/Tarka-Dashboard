@@ -2,10 +2,13 @@ import type { RoleDefinition } from "@/lib/rbac";
 import type {
   ActiveRole,
   AuthUser,
+  CashDenominationsPayload,
+  PaymentDetailsPayload,
   CustomerNotificationRecord,
   CustomerRecord,
   DisbursementMethod,
   EmployeeRecord,
+  FdClosurePreview,
   FdProductRecord,
   FixedDepositRecord,
   GoldLoanRecord,
@@ -15,10 +18,23 @@ import type {
   NotificationAudience,
   NotificationCategory,
   NotificationChannel,
+  NotificationTargetMember,
   Permission,
   SharePurchaseRecord,
 } from "@/types";
-import { apiRequest } from "./api";
+import { API_BASE_URL, apiRequest, getAuthToken } from "./api";
+
+async function fetchAuthorizedPdfBlob(path: string): Promise<Blob> {
+  const token = getAuthToken();
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: "GET",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch PDF (${res.status})`);
+  }
+  return res.blob();
+}
 
 export interface BackendMember {
   id: number;
@@ -73,12 +89,37 @@ export interface BackendFixedDeposit {
   principal_amount: number;
   tenure_months: number;
   interest_rate: number;
-  payout_type: string;
+  payout_type: "maturity" | "monthly" | string;
   expected_interest: number;
   maturity_amount: number;
+  premature_payout_percent?: number;
+  premature_penalty_percent?: number;
+  payment_mode?: string | null;
+  cash_denominations?: CashDenominationsPayload | null;
+  payment_reference?: string | null;
+  payment_details?: PaymentDetailsPayload | null;
+  nominee_name?: string | null;
   start_date: string;
   maturity_date: string;
   status: "active" | "premature_closed" | "matured_closed";
+  is_premature_closed?: boolean;
+  closed_at?: string | null;
+  accrued_interest?: number | null;
+  payable_interest?: number | null;
+  penalty_amount?: number | null;
+  final_payout_amount?: number | null;
+  closure_payment_mode?: string | null;
+  closure_cash_denominations?: CashDenominationsPayload | null;
+  closure_payment_reference?: string | null;
+  closure_payment_details?: PaymentDetailsPayload | null;
+  closure_preview?: FdClosurePreview | null;
+  product?: {
+    id: number;
+    name: string;
+    payout_type?: string;
+    premature_payout_percent?: number;
+    premature_penalty_percent?: number;
+  };
   member?: {
     id: number;
     member_id: string;
@@ -104,8 +145,11 @@ export interface BackendSharePurchase {
   price_per_share: number | string;
   total_amount: number | string;
   payment_mode: string;
+  payment_reference?: string | null;
+  payment_details?: PaymentDetailsPayload | null;
   total_shares_after: number;
-  created_at: string;
+  created_at?: string;
+  createdAt?: string;
   member?: {
     id: number;
     member_id: string;
@@ -218,6 +262,8 @@ export interface BackendDisbursementItem {
     paid_to_name: string;
     disbursed_amount: number;
     payment_mode: string;
+    payment_reference?: string | null;
+    payment_details?: PaymentDetailsPayload | null;
     transaction_id: string;
     remarks: string | null;
     recorded_by_id: number;
@@ -238,8 +284,22 @@ export interface BackendLedgerEntry {
   type: "Credit" | "Debit";
   amount: number;
   branch: string;
+  payment_mode?: string | null;
+  cash_denominations?: CashDenominationsPayload | null;
+  payment_reference?: string | null;
+  payment_details?: PaymentDetailsPayload | null;
   reference_type?: string | null;
   reference_id?: number | null;
+}
+
+export interface BackendDenominationSummary {
+  denominations: number[];
+  in_counts: Record<string, number>;
+  out_counts: Record<string, number>;
+  net_counts: Record<string, number>;
+  total_cash_in: number;
+  total_cash_out: number;
+  net_cash_drawer: number;
 }
 
 export interface BackendLedgerResponse {
@@ -250,6 +310,7 @@ export interface BackendLedgerResponse {
     total_debit: number;
     net_balance: number;
   };
+  denomination_summary?: BackendDenominationSummary;
 }
 
 export interface BackendPortfolioPoint {
@@ -311,6 +372,7 @@ export interface BackendNotification {
   message: string;
   category: NotificationCategory;
   audience: NotificationAudience;
+  target_members?: NotificationTargetMember[];
   channels: NotificationChannel[];
   linked_product_name: string | null;
   status: "Live" | "Draft" | "Archived";
@@ -326,6 +388,7 @@ export function mapBackendNotification(n: BackendNotification): CustomerNotifica
     message: n.message,
     category: n.category,
     audience: n.audience,
+    targetMembers: Array.isArray(n.target_members) ? n.target_members : [],
     channels: Array.isArray(n.channels) ? n.channels : ["App Push"],
     linkedProductName: n.linked_product_name || undefined,
     status: n.status,
@@ -356,6 +419,10 @@ export function mapBackendLedgerEntry(e: BackendLedgerEntry): LedgerEntryRecord 
     type: e.type,
     amount: Number(e.amount),
     branch: e.branch || "Tarka Main Office",
+    paymentMode: e.payment_mode || null,
+    cashDenominations: e.cash_denominations || null,
+    paymentReference: e.payment_reference || null,
+    paymentDetails: e.payment_details || null,
   };
 }
 
@@ -384,7 +451,8 @@ export function mapBackendDisbursement(item: BackendDisbursementItem): LoanDisbu
     paidToName: disb?.paid_to_name,
     disbursedAmount: disb ? Number(disb.disbursed_amount) : undefined,
     payoutMethod: disb?.payment_mode as DisbursementMethod | undefined,
-    utrReference: disb?.transaction_id,
+    utrReference: disb?.payment_reference || disb?.transaction_id,
+    paymentDetails: disb?.payment_details || null,
     remarks: disb?.remarks || undefined,
     disbursedAt: disb?.disbursed_at
       ? new Date(disb.disbursed_at).toLocaleString("en-IN", {
@@ -500,16 +568,21 @@ export function mapBackendFdProduct(p: BackendFdProduct): FdProductRecord {
     monthly: "Monthly",
     both: "All Modes",
   };
+  const payoutPct = Number(p.premature_payout_percent ?? 60);
+  const penaltyPct = Number(p.premature_penalty_percent ?? Math.max(0, 100 - payoutPct));
   return {
     id: String(p.id),
     code: `FD-${String(p.id).padStart(3, "0")}`,
     name: p.name,
     interestRatePA: Number(p.interest_rate),
     minAmount: Number(p.min_amount),
-    maxAmount: p.max_amount !== null ? Number(p.max_amount) : 2500000,
+    maxAmount: p.max_amount !== null && p.max_amount !== undefined ? Number(p.max_amount) : null,
+    tenureMonths: p.tenure_months,
     minTenureMonths: p.tenure_months,
     maxTenureMonths: p.tenure_months,
     payoutMode: payoutMap[p.payout_type] || "All Modes",
+    prematurePayoutPercent: payoutPct,
+    prematurePenaltyPercent: penaltyPct,
     status: p.is_active ? "Active" : "Inactive",
   };
 }
@@ -520,18 +593,58 @@ export function mapBackendFd(fd: BackendFixedDeposit): FixedDepositRecord {
     matured_closed: "Matured",
     premature_closed: "Premature Closed",
   };
+  const prematurePayoutPercent = Number(
+    fd.premature_payout_percent ?? fd.product?.premature_payout_percent ?? 60
+  );
+  const prematurePenaltyPercent = Number(
+    fd.premature_penalty_percent ?? fd.product?.premature_penalty_percent ?? 40
+  );
   return {
     id: String(fd.id),
     fdNumber: fd.fd_number,
     memberId: fd.member?.member_id || String(fd.member_id),
     memberName: fd.member?.full_name || `Member #${fd.member_id}`,
+    productId: String(fd.fd_product_id),
+    productName: fd.product_name || fd.product?.name,
     principal: Number(fd.principal_amount),
     interestRatePA: Number(fd.interest_rate),
     tenureMonths: fd.tenure_months,
+    payoutType: fd.payout_type === "monthly" ? "monthly" : "maturity",
+    expectedInterest: Number(fd.expected_interest),
     maturityAmount: Number(fd.maturity_amount),
+    prematurePayoutPercent,
+    prematurePenaltyPercent,
+    paymentMode: fd.payment_mode || null,
+    cashDenominations: fd.cash_denominations || null,
+    paymentReference: fd.payment_reference || null,
+    paymentDetails: fd.payment_details || null,
+    nomineeName: fd.nominee_name || null,
     startDate: String(fd.start_date).slice(0, 10),
     maturityDate: String(fd.maturity_date).slice(0, 10),
     status: statusMap[fd.status] || "Active",
+    isPrematureClosed: Boolean(fd.is_premature_closed),
+    closedAt: fd.closed_at ? String(fd.closed_at).slice(0, 10) : null,
+    accruedInterest:
+      fd.accrued_interest !== null && fd.accrued_interest !== undefined
+        ? Number(fd.accrued_interest)
+        : null,
+    payableInterest:
+      fd.payable_interest !== null && fd.payable_interest !== undefined
+        ? Number(fd.payable_interest)
+        : null,
+    penaltyAmount:
+      fd.penalty_amount !== null && fd.penalty_amount !== undefined
+        ? Number(fd.penalty_amount)
+        : null,
+    finalPayoutAmount:
+      fd.final_payout_amount !== null && fd.final_payout_amount !== undefined
+        ? Number(fd.final_payout_amount)
+        : null,
+    closurePaymentMode: fd.closure_payment_mode || null,
+    closureCashDenominations: fd.closure_cash_denominations || null,
+    closurePaymentReference: fd.closure_payment_reference || null,
+    closurePaymentDetails: fd.closure_payment_details || null,
+    closurePreview: fd.closure_preview || null,
   };
 }
 
@@ -539,7 +652,9 @@ export function mapBackendSharePurchase(s: BackendSharePurchase): SharePurchaseR
   const modeLower = (s.payment_mode || "").toLowerCase();
   const paymentMode: SharePurchaseRecord["paymentMode"] = modeLower.includes("cash")
     ? "Cash"
-    : modeLower.includes("bank") || modeLower.includes("neft")
+    : modeLower.includes("cheque")
+    ? "Cheque"
+    : modeLower.includes("bank") || modeLower.includes("neft") || modeLower.includes("rtgs") || modeLower.includes("imps")
     ? "Bank Transfer"
     : "UPI";
   return {
@@ -550,8 +665,10 @@ export function mapBackendSharePurchase(s: BackendSharePurchase): SharePurchaseR
     shares: Number(s.quantity),
     faceValue: Number(s.price_per_share),
     totalAmount: Number(s.total_amount),
-    purchaseDate: String(s.created_at).slice(0, 10),
+    purchaseDate: String(s.created_at || s.createdAt || "").slice(0, 10),
     paymentMode,
+    paymentReference: s.payment_reference || null,
+    paymentDetails: s.payment_details || null,
     status: "Allotted",
   };
 }
@@ -605,8 +722,29 @@ export function mapBackendEmployee(emp: BackendEmployee): EmployeeRecord {
   };
 }
 
+export type BackendStaffLoginResponse =
+  | {
+      token: string;
+      user_type: "director";
+      default_home: string;
+      user: { id: number; name: string; email: string; role: string };
+    }
+  | {
+      token: string;
+      user_type: "employee";
+      default_home: string;
+      user: BackendEmployee;
+    };
+
 export const tarkaApi = {
   // Auth
+  loginStaff: (email: string, password: string) =>
+    apiRequest<BackendStaffLoginResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+      auth: false,
+    }),
+
   loginDirector: (email: string, password: string) =>
     apiRequest<{ token: string; director: { id: number; name: string; email: string; role: string } }>(
       "/director/login",
@@ -667,6 +805,9 @@ export const tarkaApi = {
     min_amount: number;
     max_amount: number | null;
     payout_type: "maturity" | "monthly" | "both";
+    premature_payout_percent?: number;
+    premature_penalty_percent?: number;
+    is_active?: boolean;
   }) =>
     apiRequest<BackendFdProduct>("/director/fd-products", {
       method: "POST",
@@ -678,30 +819,39 @@ export const tarkaApi = {
       body: JSON.stringify(body),
     }),
   getFixedDeposits: () => apiRequest<BackendFixedDeposit[]>("/director/fixed-deposits"),
+  getFixedDepositById: (id: string) =>
+    apiRequest<BackendFixedDeposit>(`/director/fixed-deposits/${encodeURIComponent(id)}`),
   openFixedDeposit: (body: {
     member_id: string | number;
     fd_product_id: number;
     principal_amount: number;
     payout_type: "maturity" | "monthly";
     nominee_name?: string;
+    payment_mode?: string;
+    cash_denominations?: CashDenominationsPayload;
+    payment_details?: PaymentDetailsPayload;
+    payment_reference?: string;
   }) =>
     apiRequest<BackendFixedDeposit>("/director/fixed-deposits", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  closeFixedDeposit: (id: string) =>
+  closeFixedDeposit: (
+    id: string,
+    body?: {
+      payment_mode?: string;
+      cash_denominations?: CashDenominationsPayload;
+      payment_details?: PaymentDetailsPayload;
+      payment_reference?: string;
+    }
+  ) =>
     apiRequest<
       BackendFixedDeposit & {
-        closure_receipt?: {
-          is_premature: boolean;
-          accrued_interest: number;
-          payable_interest: number;
-          penalty_amount: number;
-          final_payout_amount: number;
-        };
+        closure_receipt?: FdClosurePreview;
       }
     >(`/director/fixed-deposits/${encodeURIComponent(id)}/close`, {
       method: "POST",
+      body: JSON.stringify(body || {}),
     }),
 
   // Shares
@@ -716,6 +866,9 @@ export const tarkaApi = {
     member_id: string | number;
     quantity: number;
     payment_mode: string;
+    cash_denominations?: CashDenominationsPayload;
+    payment_details?: PaymentDetailsPayload;
+    payment_reference?: string;
   }) =>
     apiRequest<BackendSharePurchase>("/director/shares/purchase", {
       method: "POST",
@@ -748,7 +901,16 @@ export const tarkaApi = {
       method: "PATCH",
       body: JSON.stringify({ status, remarks }),
     }),
-  payGoldLoan: (id: string, body: { amount: number; payment_mode: string }) =>
+  payGoldLoan: (
+    id: string,
+    body: {
+      amount: number;
+      payment_mode: string;
+      cash_denominations?: CashDenominationsPayload;
+      payment_details?: PaymentDetailsPayload;
+      payment_reference?: string;
+    }
+  ) =>
     apiRequest<{ payment: BackendGoldLoanPayment; loan: BackendGoldLoan }>(
       `/director/gold-loans/${encodeURIComponent(id)}/pay`,
       {
@@ -829,6 +991,9 @@ export const tarkaApi = {
       payment_mode: string;
       transaction_id: string;
       remarks?: string;
+      cash_denominations?: CashDenominationsPayload;
+      payment_details?: PaymentDetailsPayload;
+      payment_reference?: string;
     }
   ) =>
     apiRequest<BackendDisbursementItem>(`/director/disbursements/${encodeURIComponent(loanId)}/record`, {
@@ -845,6 +1010,7 @@ export const tarkaApi = {
     branch?: string;
     search?: string;
     sub_ledger?: string;
+    payment_mode?: string;
   }) => {
     const sp = new URLSearchParams();
     if (params) {
@@ -864,6 +1030,10 @@ export const tarkaApi = {
     type: "Credit" | "Debit";
     amount: number;
     branch?: string;
+    payment_mode?: string;
+    cash_denominations?: CashDenominationsPayload;
+    payment_details?: PaymentDetailsPayload;
+    payment_reference?: string;
   }) =>
     apiRequest<BackendLedgerEntry>("/ledger", {
       method: "POST",
@@ -892,6 +1062,11 @@ export const tarkaApi = {
     );
   },
 
+  fetchFdCertificatePdfBlob: (id: string | number) =>
+    fetchAuthorizedPdfBlob(`/director/fixed-deposits/${encodeURIComponent(String(id))}/certificate/pdf`),
+  fetchShareCertificatePdfBlob: (id: string | number) =>
+    fetchAuthorizedPdfBlob(`/director/shares/${encodeURIComponent(String(id))}/certificate/pdf`),
+
   // Customer Notifications
   getNotifications: () => apiRequest<BackendNotification[]>("/director/notifications"),
   createNotification: (body: {
@@ -899,6 +1074,7 @@ export const tarkaApi = {
     message: string;
     category: NotificationCategory;
     audience: NotificationAudience;
+    target_member_ids?: string[];
     channels: NotificationChannel[];
     linked_product_name?: string;
     status: "Live" | "Draft" | "Archived";
@@ -925,5 +1101,24 @@ export const tarkaApi = {
   deleteNotification: (id: string) =>
     apiRequest<null>(`/director/notifications/${encodeURIComponent(id)}`, {
       method: "DELETE",
+    }),
+
+  // Dividends (Distribution Reports)
+  previewDividend: (profitPool: number) =>
+    apiRequest<import("@/types").DividendPreviewResponse>(
+      `/dividends/preview?profit_pool=${encodeURIComponent(String(profitPool))}`
+    ),
+  getDividends: () => apiRequest<import("@/types").DividendDeclaration[]>("/dividends"),
+  getDividendById: (id: number | string) =>
+    apiRequest<import("@/types").DividendDeclaration>(`/dividends/${encodeURIComponent(String(id))}`),
+  createDividendDeclaration: (body: {
+    title: string;
+    financial_year: string;
+    total_profit_pool: number;
+    notes?: string;
+  }) =>
+    apiRequest<import("@/types").DividendDeclaration>("/dividends", {
+      method: "POST",
+      body: JSON.stringify(body),
     }),
 };

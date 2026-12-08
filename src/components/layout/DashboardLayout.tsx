@@ -14,6 +14,7 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  Percent,
   PieChart,
   ShieldCheck,
   Users,
@@ -101,6 +102,12 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           href: "/shares",
           permission: "shares:view",
           icon: <PieChart className="h-5 w-5" />,
+        },
+        {
+          label: t("nav.dividends", "Dividends"),
+          href: "/dividends",
+          permission: "dividends:view",
+          icon: <Percent className="h-5 w-5" />,
         },
         {
           label: t("nav.deposits", "Fixed Deposits (FD)"),

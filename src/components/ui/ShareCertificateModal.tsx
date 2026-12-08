@@ -1,14 +1,17 @@
 "use client";
 
-import React from "react";
-import { Award, Download } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Award, Download, Loader2 } from "lucide-react";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
+import { formatPaymentDetailsSummary } from "./PaymentModeDetailsInput";
 import { TarkaLogo } from "./TarkaLogo";
 import { useToast } from "./Toast";
 import { exportShareCertificatePdf } from "@/lib/reportExport";
 import { formatDateIN, formatINR } from "@/lib/utils";
+import { hasBackendSession } from "@/services/api";
+import { tarkaApi } from "@/services/tarkaApi";
 import type { SharePurchaseRecord } from "@/types";
 
 export interface ShareCertificateModalProps {
@@ -23,6 +26,36 @@ export function ShareCertificateModal({
   title = "Share Certificate Preview",
 }: ShareCertificateModalProps) {
   const { addToast } = useToast();
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [isLoadingPdf, setIsLoadingPdf] = useState(false);
+
+  useEffect(() => {
+    if (!certificate || !hasBackendSession() || !certificate.id) {
+      setPdfUrl(null);
+      return;
+    }
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setIsLoadingPdf(true);
+    tarkaApi
+      .fetchShareCertificatePdfBlob(certificate.id)
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPdfUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setPdfUrl(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingPdf(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [certificate]);
 
   const handleDownloadPdf = async () => {
     if (!certificate) return;
@@ -56,6 +89,18 @@ export function ShareCertificateModal({
       }
     >
       {certificate && (
+        isLoadingPdf ? (
+          <div className="flex flex-col items-center justify-center py-16 gap-3 text-sm text-neutral-600">
+            <Loader2 className="h-6 w-6 animate-spin text-primary-700" />
+            <span>Loading official backend Share Certificate PDF...</span>
+          </div>
+        ) : pdfUrl ? (
+          <iframe
+            src={pdfUrl}
+            title={`Share Certificate ${certificate.certificateNo}`}
+            className="w-full h-[65vh] rounded-xl border border-border bg-neutral-100"
+          />
+        ) : (
         <div className="relative overflow-hidden rounded-2xl border-2 border-primary-700/80 p-6 sm:p-8 bg-linear-to-b from-blue-50/40 via-white to-amber-50/30 space-y-5 text-center">
           {/* Subtle Watermark Behind Certificate Text */}
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.07]">
@@ -105,6 +150,16 @@ export function ShareCertificateModal({
               <div className="rounded-xl bg-white/90 border border-border-light p-3">
                 <p className="text-[11px] text-neutral-500">Payment Mode</p>
                 <p className="text-xs font-bold text-neutral-900 mt-0.5">{certificate.paymentMode}</p>
+                {certificate.paymentMode !== "Cash" &&
+                  (certificate.paymentDetails || certificate.paymentReference) && (
+                    <p className="text-[10px] text-neutral-500 mt-0.5 break-all">
+                      {formatPaymentDetailsSummary(
+                        certificate.paymentMode,
+                        certificate.paymentDetails,
+                        certificate.paymentReference
+                      )}
+                    </p>
+                  )}
               </div>
               <div className="rounded-xl bg-white/90 border border-border-light p-3">
                 <p className="text-[11px] text-neutral-500">Allotment Status</p>
@@ -122,6 +177,7 @@ export function ShareCertificateModal({
             </div>
           </div>
         </div>
+        )
       )}
     </Modal>
   );

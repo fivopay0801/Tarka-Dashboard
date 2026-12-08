@@ -6,9 +6,15 @@ import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
   Breadcrumbs,
+  buildPaymentDetailsPayload,
   Button,
+  createEmptyDenominations,
+  createEmptyPaymentDetails,
   Input,
+  isPaymentModeValid,
   Modal,
+  PAYMENT_MODE_OPTIONS,
+  PaymentModeDetailsInput,
   Select,
   ShareCertificateModal,
   Table,
@@ -26,7 +32,13 @@ import {
   type BackendTrendPoint,
 } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { CustomerRecord, SharePurchaseRecord } from "@/types";
+import type {
+  CashDenominationsPayload,
+  CustomerRecord,
+  PaymentDetailsPayload,
+  PaymentMode,
+  SharePurchaseRecord,
+} from "@/types";
 
 const FACE_VALUE_PRESETS = [50, 100, 250, 500, 1000];
 
@@ -50,7 +62,13 @@ export default function SharesPage() {
 
   const [memberId, setMemberId] = useState("");
   const [shareQty, setShareQty] = useState("10");
-  const [paymentMode, setPaymentMode] = useState<SharePurchaseRecord["paymentMode"]>("Cash");
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>("Cash");
+  const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [paymentDetails, setPaymentDetails] = useState<PaymentDetailsPayload>(
+    createEmptyPaymentDetails
+  );
 
   useEffect(() => {
     if (!isBackendSession) return;
@@ -96,6 +114,8 @@ export default function SharesPage() {
   };
 
   const openNewPurchaseModal = () => {
+    setCashDenominations(createEmptyDenominations());
+    setPaymentDetails(createEmptyPaymentDetails());
     setIsPurchaseOpen(true);
   };
 
@@ -137,15 +157,30 @@ export default function SharesPage() {
         addToast({ type: "error", message: "Please select a member" });
         return;
       }
+      const sharePayable = Math.round(qty * defaultFaceValue);
+      if (!isPaymentModeValid(paymentMode, paymentDetails, cashDenominations, sharePayable)) {
+        addToast({
+          type: "error",
+          message:
+            paymentMode === "Cash"
+              ? `Cash denominations total (${formatINR(cashDenominations.total)}) must match payable amount (${formatINR(sharePayable)})`
+              : `Please complete all required ${paymentMode} payment details`,
+        });
+        return;
+      }
       setIsPurchasing(true);
       try {
         const created = await tarkaApi.purchaseShares({
           member_id: memberId,
           quantity: qty,
           payment_mode: paymentMode,
+          cash_denominations: paymentMode === "Cash" ? cashDenominations : undefined,
+          payment_details: buildPaymentDetailsPayload(paymentMode, paymentDetails),
         });
         const mapped = mapBackendSharePurchase(created);
         setRows((prev) => [mapped, ...prev]);
+        setCashDenominations(createEmptyDenominations());
+        setPaymentDetails(createEmptyPaymentDetails());
         setIsPurchaseOpen(false);
         addToast({
           type: "success",
@@ -401,12 +436,27 @@ export default function SharesPage() {
           title={t("shares.newSharePurchase", "New Share Purchase")}
           subtitle="Allot new society shares to a registered member"
           icon={<PieChart className="h-5 w-5" />}
+          size="lg"
           footer={
             <>
               <Button variant="outline" onClick={() => setIsPurchaseOpen(false)}>
                 {t("common.cancel", "Cancel")}
               </Button>
-              <Button type="submit" form="share-purchase-form" disabled={isPurchasing}>
+              <Button
+                type="submit"
+                form="share-purchase-form"
+                disabled={
+                  isPurchasing ||
+                  !memberId ||
+                  (Number(shareQty) || 0) <= 0 ||
+                  !isPaymentModeValid(
+                    paymentMode,
+                    paymentDetails,
+                    cashDenominations,
+                    Math.round((Number(shareQty) || 0) * defaultFaceValue)
+                  )
+                }
+              >
                 {isPurchasing ? "Allotting..." : "Confirm Purchase"}
               </Button>
             </>
@@ -440,16 +490,21 @@ export default function SharesPage() {
             <Select
               label="Payment Mode"
               value={paymentMode}
-              onChange={(e) => setPaymentMode(e.target.value as SharePurchaseRecord["paymentMode"])}
-              options={[
-                { label: "Cash", value: "Cash" },
-                { label: "UPI", value: "UPI" },
-                { label: "Bank Transfer", value: "Bank Transfer" },
-              ]}
+              onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
+              options={PAYMENT_MODE_OPTIONS}
             />
             <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-bold text-blue-800">
               Preview Total Payable: {formatINR((Number(shareQty) || 0) * defaultFaceValue)}
             </div>
+            <PaymentModeDetailsInput
+              mode={paymentMode}
+              value={paymentDetails}
+              onChange={setPaymentDetails}
+              cashDenominations={cashDenominations}
+              onCashDenominationsChange={setCashDenominations}
+              targetAmount={(Number(shareQty) || 0) * defaultFaceValue}
+              direction="in"
+            />
           </form>
         </Modal>
 

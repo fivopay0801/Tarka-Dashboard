@@ -1,17 +1,38 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Download, Eye, Landmark, PackagePlus, Plus, Search, Users, XCircle } from "lucide-react";
+import {
+  Banknote,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileText,
+  Landmark,
+  PackagePlus,
+  Plus,
+  Search,
+  ShieldCheck,
+  Users,
+  XCircle,
+} from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
   Breadcrumbs,
+  buildPaymentDetailsPayload,
   Button,
   Card,
+  createEmptyDenominations,
+  createEmptyPaymentDetails,
   FdCertificateModal,
+  formatDenominationParts,
+  formatPaymentDetailsSummary,
   Input,
+  isPaymentModeValid,
   Modal,
+  PaymentModeDetailsInput,
+  Select,
   Table,
   TrendChartCard,
   useToast,
@@ -22,7 +43,52 @@ import { useLanguage } from "@/context/LanguageContext";
 import { exportFdCertificatePdf } from "@/lib/reportExport";
 import { mapBackendFd, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { FixedDepositRecord } from "@/types";
+import type {
+  CashDenominationsPayload,
+  FdClosurePreview,
+  FixedDepositRecord,
+  PaymentDetailsPayload,
+  PaymentMode,
+} from "@/types";
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+function computeFallbackClosurePreview(fd: FixedDepositRecord): FdClosurePreview {
+  if (fd.closurePreview) return fd.closurePreview;
+  const now = new Date();
+  const start = new Date(fd.startDate);
+  const maturity = new Date(fd.maturityDate);
+  const isPremature = now < maturity;
+  if (!isPremature) {
+    const expInt = fd.expectedInterest ?? Math.max(0, fd.maturityAmount - fd.principal);
+    return {
+      is_premature: false,
+      days_elapsed: Math.max(0, Math.floor((maturity.getTime() - start.getTime()) / 86400000)),
+      accrued_interest: expInt,
+      payable_interest_percent: 100,
+      penalty_percent: 0,
+      payable_interest: expInt,
+      penalty_amount: 0,
+      final_payout_amount: round2(fd.principal + expInt),
+    };
+  }
+  const daysElapsed = Math.max(0, Math.floor((now.getTime() - start.getTime()) / 86400000));
+  const accrued = round2(fd.principal * (fd.interestRatePA / 100) * (daysElapsed / 365));
+  const payoutPct = fd.prematurePayoutPercent ?? 60;
+  const penaltyPct = fd.prematurePenaltyPercent ?? round2(100 - payoutPct);
+  const payable = round2(accrued * (payoutPct / 100));
+  const penalty = round2(accrued - payable);
+  return {
+    is_premature: true,
+    days_elapsed: daysElapsed,
+    accrued_interest: accrued,
+    payable_interest_percent: payoutPct,
+    penalty_percent: penaltyPct,
+    payable_interest: payable,
+    penalty_amount: penalty,
+    final_payout_amount: round2(fd.principal + payable),
+  };
+}
 
 export default function DepositsPage() {
   const { isBackendSession, can } = useAuth();
@@ -34,8 +100,17 @@ export default function DepositsPage() {
     monthly: [],
   });
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | FixedDepositRecord["status"]>("ALL");
   const [previewFd, setPreviewFd] = useState<FixedDepositRecord | null>(null);
+  const [detailFd, setDetailFd] = useState<FixedDepositRecord | null>(null);
   const [closingFd, setClosingFd] = useState<FixedDepositRecord | null>(null);
+  const [closurePaymentMode, setClosurePaymentMode] = useState<PaymentMode>("Bank Transfer");
+  const [closureDenominations, setClosureDenominations] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [closurePaymentDetails, setClosurePaymentDetails] = useState<PaymentDetailsPayload>(
+    createEmptyPaymentDetails
+  );
   const [isClosing, setIsClosing] = useState(false);
 
   useEffect(() => {
@@ -67,12 +142,86 @@ export default function DepositsPage() {
     };
   }, [isBackendSession, addToast]);
 
-  const filtered = deposits.filter(
-    (fd) =>
-      fd.memberName.toLowerCase().includes(search.toLowerCase()) ||
-      fd.fdNumber.toLowerCase().includes(search.toLowerCase()) ||
-      fd.memberId.toLowerCase().includes(search.toLowerCase())
+  const canManageDeposits = can("deposits:create");
+
+  const openCloseModal = (row: FixedDepositRecord) => {
+    setClosingFd(row);
+    setClosurePaymentMode("Bank Transfer");
+    setClosureDenominations(createEmptyDenominations());
+    setClosurePaymentDetails(createEmptyPaymentDetails());
+  };
+
+  const activeClosurePreview = useMemo(
+    () => (closingFd ? computeFallbackClosurePreview(closingFd) : null),
+    [closingFd]
   );
+
+  const cashRoundedPayout = activeClosurePreview
+    ? Math.round(activeClosurePreview.final_payout_amount)
+    : 0;
+
+  const filtered = deposits.filter((fd) => {
+    if (statusFilter !== "ALL" && fd.status !== statusFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      fd.memberName.toLowerCase().includes(q) ||
+      fd.fdNumber.toLowerCase().includes(q) ||
+      fd.memberId.toLowerCase().includes(q) ||
+      (fd.productName || "").toLowerCase().includes(q)
+    );
+  });
+
+  const handleConfirmCloseFd = async () => {
+    if (!closingFd || !activeClosurePreview || isClosing) return;
+
+    const targetCloseAmount =
+      closurePaymentMode === "Cash" ? cashRoundedPayout : activeClosurePreview.final_payout_amount;
+    if (
+      !isPaymentModeValid(
+        closurePaymentMode,
+        closurePaymentDetails,
+        closureDenominations,
+        targetCloseAmount
+      )
+    ) {
+      addToast({
+        type: "error",
+        message:
+          closurePaymentMode === "Cash"
+            ? `Cash denominations total (${formatINR(closureDenominations.total)}) must match cash payout (${formatINR(cashRoundedPayout)})`
+            : `Please complete all required ${closurePaymentMode} payment details`,
+      });
+      return;
+    }
+
+    setIsClosing(true);
+    try {
+      const closed = await tarkaApi.closeFixedDeposit(closingFd.id, {
+        payment_mode: closurePaymentMode,
+        cash_denominations: closurePaymentMode === "Cash" ? closureDenominations : undefined,
+        payment_details: buildPaymentDetailsPayload(closurePaymentMode, closurePaymentDetails),
+      });
+      const mapped = mapBackendFd(closed);
+      setDeposits((prev) => prev.map((d) => (d.id === mapped.id ? mapped : d)));
+      setClosingFd(null);
+      setDetailFd(mapped);
+      const payout = closed.closure_receipt?.final_payout_amount ?? mapped.finalPayoutAmount;
+      addToast({
+        type: "success",
+        message: payout
+          ? `FD ${mapped.fdNumber} closed (${mapped.status}). Final payout: ${formatINR(payout)} via ${closurePaymentMode}`
+          : `FD ${mapped.fdNumber} closed (${mapped.status})`,
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to close Fixed Deposit",
+      });
+    } finally {
+      setIsClosing(false);
+    }
+  };
 
   const columns: TableColumn<FixedDepositRecord>[] = [
     {
@@ -83,11 +232,14 @@ export default function DepositsPage() {
     },
     {
       key: "memberName",
-      header: "Member",
+      header: "Member & Scheme",
       render: (_, row) => (
         <div>
           <p className="font-bold text-neutral-900">{row.memberName}</p>
-          <p className="text-xs text-neutral-500">{row.memberId}</p>
+          <p className="text-xs text-neutral-500">
+            {row.memberId}
+            {row.productName ? ` • ${row.productName}` : ""}
+          </p>
         </div>
       ),
     },
@@ -108,16 +260,25 @@ export default function DepositsPage() {
       key: "status",
       header: "Status",
       render: (v) => (
-        <Badge dot variant={v === "Active" ? "success" : v === "Matured" ? "info" : "neutral"}>
+        <Badge dot variant={v === "Active" ? "success" : v === "Matured" ? "info" : "warning"}>
           {String(v)}
         </Badge>
       ),
     },
     {
       key: "id",
-      header: "Certificate",
+      header: "Actions",
       render: (_, row) => (
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            title="View FD Details & Settlement"
+            aria-label={`View details for ${row.fdNumber}`}
+            onClick={() => setDetailFd(row)}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+          >
+            <FileText className="h-4 w-4" />
+          </button>
           <button
             type="button"
             title="Preview FD Certificate"
@@ -139,12 +300,12 @@ export default function DepositsPage() {
           >
             <Download className="h-4 w-4" />
           </button>
-          {isBackendSession && row.status === "Active" && can("deposits:create") && (
+          {isBackendSession && row.status === "Active" && canManageDeposits && (
             <button
               type="button"
-              title="Close FD"
+              title="Close FD (Matured / Premature)"
               aria-label={`Close FD ${row.fdNumber}`}
-              onClick={() => setClosingFd(row)}
+              onClick={() => openCloseModal(row)}
               className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
             >
               <XCircle className="h-4 w-4" />
@@ -162,7 +323,7 @@ export default function DepositsPage() {
     {
       label: t("deposits.totalFdCorpus", "Total FD Corpus"),
       value: formatINR(totalFdCorpusValue),
-      sub: t("deposits.totalFdSub", "Society fixed deposits"),
+      sub: t("deposits.totalFdSub", "Active fixed deposit principal"),
       cardClass: "bg-linear-to-br from-violet-50 via-white to-violet-50/70 border-violet-200/80",
       iconClass: "bg-violet-100 text-violet-700",
       icon: <Landmark className="h-4 w-4" />,
@@ -176,9 +337,9 @@ export default function DepositsPage() {
       icon: <CheckCircle2 className="h-4 w-4" />,
     },
     {
-      label: t("deposits.totalMembersBase", "Total Members Base"),
+      label: t("deposits.totalMembersBase", "Unique FD Depositors"),
       value: String(new Set(deposits.map((d) => d.memberId)).size),
-      sub: t("deposits.totalMembersSub", "Eligible society members"),
+      sub: "Members holding FDs",
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
       iconClass: "bg-blue-100 text-blue-700",
       icon: <Users className="h-4 w-4" />,
@@ -192,7 +353,7 @@ export default function DepositsPage() {
           <div className="space-y-1.5">
             <Breadcrumbs items={[{ label: t("common.dashboard", "Dashboard"), href: "/dashboard" }, { label: t("deposits.title", "Fixed Deposits (FD)") }]} />
             <h1 className="text-2xl font-extrabold text-white">{t("deposits.title", "Fixed Deposits (FD)")}</h1>
-            <p className="text-sm text-blue-100">{t("deposits.subtitle", "Monitor society fixed deposit accounts and maturity schedules.")}</p>
+            <p className="text-sm text-blue-100">{t("deposits.subtitle", "Monitor society fixed deposit accounts, maturity schedules, and premature closures.")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <Link href="/deposits/products">
@@ -203,14 +364,16 @@ export default function DepositsPage() {
                 FD Products
               </Button>
             </Link>
-            <Link href="/deposits/add">
-              <Button
-                className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
-                icon={<Plus className="h-4 w-4" />}
-              >
-                {t("deposits.bookNewFd", "Book New FD")}
-              </Button>
-            </Link>
+            {canManageDeposits && (
+              <Link href="/deposits/add">
+                <Button
+                  className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
+                  icon={<Plus className="h-4 w-4" />}
+                >
+                  {t("deposits.bookNewFd", "Book New FD")}
+                </Button>
+              </Link>
+            )}
           </div>
         </div>
 
@@ -242,28 +405,191 @@ export default function DepositsPage() {
           iconBgClass="bg-violet-50 text-violet-700"
         />
 
-        <Card className="rounded-2xl">
-          <Input
-            placeholder={t("deposits.searchPlaceholder", "Search by FD number, member name, or TUC ID...")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            leftIcon={<Search className="h-4 w-4" />}
-          />
+        <Card className="rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex-1">
+            <Input
+              placeholder={t("deposits.searchPlaceholder", "Search by FD number, member name, scheme, or TUC ID...")}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              leftIcon={<Search className="h-4 w-4" />}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 bg-neutral-100 p-1 rounded-xl">
+            {(["ALL", "Active", "Matured", "Premature Closed"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  statusFilter === st
+                    ? "bg-white text-primary-700 shadow-xs"
+                    : "text-neutral-600 hover:text-neutral-900"
+                }`}
+              >
+                {st === "ALL" ? "All" : st}
+              </button>
+            ))}
+          </div>
         </Card>
 
         <Table data={filtered} columns={columns} />
 
         <FdCertificateModal certificate={previewFd} onClose={() => setPreviewFd(null)} />
 
+        {/* FD Detail & Closure Settlement Modal */}
+        <Modal
+          isOpen={!!detailFd}
+          onClose={() => setDetailFd(null)}
+          title={detailFd ? `FD Account — ${detailFd.fdNumber}` : "FD Details"}
+          subtitle={detailFd ? `${detailFd.memberName} (${detailFd.memberId})` : ""}
+          icon={<Landmark className="h-5 w-5" />}
+          size="lg"
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setDetailFd(null)}>
+                Close
+              </Button>
+              {detailFd && detailFd.status === "Active" && canManageDeposits && (
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    const target = detailFd;
+                    setDetailFd(null);
+                    openCloseModal(target);
+                  }}
+                >
+                  Close FD
+                </Button>
+              )}
+            </>
+          }
+        >
+          {detailFd && (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
+                  <p className="text-neutral-500">Product Scheme</p>
+                  <p className="font-bold text-neutral-900 mt-0.5">{detailFd.productName || "—"}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
+                  <p className="text-neutral-500">Principal Amount</p>
+                  <p className="font-extrabold text-neutral-900 mt-0.5">{formatINR(detailFd.principal)}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
+                  <p className="text-neutral-500">Rate &amp; Tenure</p>
+                  <p className="font-bold text-neutral-900 mt-0.5">
+                    {detailFd.interestRatePA}% P.A. • {detailFd.tenureMonths} Months
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
+                  <p className="text-neutral-500">Maturity Value</p>
+                  <p className="font-extrabold text-emerald-700 mt-0.5">{formatINR(detailFd.maturityAmount)}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
+                  <p className="text-neutral-500">Start / Maturity Date</p>
+                  <p className="font-bold text-neutral-900 mt-0.5">
+                    {formatDateIN(detailFd.startDate)} → {formatDateIN(detailFd.maturityDate)}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
+                  <p className="text-neutral-500">Premature Policy</p>
+                  <p className="font-bold text-amber-800 mt-0.5">
+                    {detailFd.prematurePayoutPercent}% Paid / {detailFd.prematurePenaltyPercent}% Penalty
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
+                  <p className="text-neutral-500">Opening Payment Mode</p>
+                  <p className="font-bold text-neutral-900 mt-0.5">{detailFd.paymentMode || "—"}</p>
+                  {detailFd.paymentMode && detailFd.paymentMode !== "Cash" && (detailFd.paymentDetails || detailFd.paymentReference) && (
+                    <p className="text-[11px] text-neutral-600 mt-0.5">
+                      {formatPaymentDetailsSummary(detailFd.paymentMode, detailFd.paymentDetails, detailFd.paymentReference)}
+                    </p>
+                  )}
+                </div>
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
+                  <p className="text-neutral-500">Nominee</p>
+                  <p className="font-bold text-neutral-900 mt-0.5">{detailFd.nomineeName || "—"}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
+                  <p className="text-neutral-500">Status</p>
+                  <div className="mt-0.5">
+                    <Badge dot variant={detailFd.status === "Active" ? "success" : detailFd.status === "Matured" ? "info" : "warning"}>
+                      {detailFd.status}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+
+              {detailFd.paymentMode === "Cash" && detailFd.cashDenominations && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2">
+                  <div className="flex items-center gap-1.5 font-extrabold text-emerald-900">
+                    <Banknote className="h-4 w-4 text-emerald-700" />
+                    <span>Opening Cash Denominations ({formatINR(detailFd.cashDenominations.total)})</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {formatDenominationParts(detailFd.cashDenominations).map((part) => (
+                      <span key={part.denom} className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 font-semibold text-neutral-800">
+                        ₹{part.denom} × {part.count} = {formatINR(part.subtotal)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {detailFd.status !== "Active" && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold text-blue-950">Closure Settlement Summary</span>
+                    <span className="text-neutral-600 font-semibold">
+                      Closed on {detailFd.closedAt ? formatDateIN(detailFd.closedAt) : "—"} via {detailFd.closurePaymentMode || "—"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <p className="text-neutral-500">Accrued Interest (100%)</p>
+                      <p className="font-bold text-neutral-900">{formatINR(detailFd.accruedInterest ?? 0)}</p>
+                    </div>
+                    <div>
+                      <p className="text-neutral-500">Payable Interest ({detailFd.isPrematureClosed ? `${detailFd.prematurePayoutPercent}%` : "100%"})</p>
+                      <p className="font-bold text-emerald-700">{formatINR(detailFd.payableInterest ?? 0)}</p>
+                    </div>
+                    <div>
+                      <p className="text-neutral-500">Penalty Deducted</p>
+                      <p className="font-bold text-rose-700">{formatINR(detailFd.penaltyAmount ?? 0)}</p>
+                    </div>
+                    <div>
+                      <p className="text-neutral-500">Final Net Payout</p>
+                      <p className="font-extrabold text-primary-700 text-sm">{formatINR(detailFd.finalPayoutAmount ?? 0)}</p>
+                    </div>
+                  </div>
+                  {detailFd.closurePaymentMode === "Cash" && detailFd.closureCashDenominations && (
+                    <div className="pt-2 border-t border-blue-200/70 space-y-1.5">
+                      <p className="font-bold text-neutral-700">Closure Payout Cash Denominations:</p>
+                      <div className="flex flex-wrap gap-2">
+                        {formatDenominationParts(detailFd.closureCashDenominations).map((part) => (
+                          <span key={part.denom} className="px-2.5 py-1 rounded-lg bg-white border border-blue-200 font-semibold text-neutral-800">
+                            ₹{part.denom} × {part.count} = {formatINR(part.subtotal)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </Modal>
+
+        {/* Close FD Modal with Live Premature Quote + Cash Denominations */}
         <Modal
           isOpen={!!closingFd}
           onClose={() => {
             if (!isClosing) setClosingFd(null);
           }}
           title={closingFd ? `Close Fixed Deposit — ${closingFd.fdNumber}` : "Close Fixed Deposit"}
-          subtitle={closingFd ? `${closingFd.memberName} (${closingFd.memberId})` : ""}
+          subtitle={closingFd ? `${closingFd.memberName} (${closingFd.memberId}) • ${closingFd.productName || "FD"}` : ""}
           icon={<Landmark className="h-5 w-5" />}
-          size="sm"
+          size="lg"
           footer={
             <>
               <Button variant="outline" disabled={isClosing} onClick={() => setClosingFd(null)}>
@@ -271,49 +597,101 @@ export default function DepositsPage() {
               </Button>
               <Button
                 variant="danger"
-                disabled={isClosing}
-                onClick={async () => {
-                  if (!closingFd || isClosing) return;
-                  setIsClosing(true);
-                  try {
-                    const closed = await tarkaApi.closeFixedDeposit(closingFd.id);
-                    const mapped = mapBackendFd(closed);
-                    setDeposits((prev) => prev.map((d) => (d.id === mapped.id ? mapped : d)));
-                    setClosingFd(null);
-                    const payout = closed.closure_receipt?.final_payout_amount;
-                    addToast({
-                      type: "success",
-                      message: payout
-                        ? `FD ${mapped.fdNumber} closed (${mapped.status}). Final payout: ${formatINR(payout)}`
-                        : `FD ${mapped.fdNumber} closed (${mapped.status})`,
-                    });
-                  } catch (err) {
-                    addToast({
-                      type: "error",
-                      message: err instanceof Error ? err.message : "Failed to close Fixed Deposit",
-                    });
-                  } finally {
-                    setIsClosing(false);
-                  }
-                }}
+                disabled={
+                  isClosing ||
+                  !activeClosurePreview ||
+                  !isPaymentModeValid(
+                    closurePaymentMode,
+                    closurePaymentDetails,
+                    closureDenominations,
+                    closurePaymentMode === "Cash"
+                      ? cashRoundedPayout
+                      : activeClosurePreview.final_payout_amount
+                  )
+                }
+                onClick={handleConfirmCloseFd}
               >
-                {isClosing ? "Closing FD..." : "Confirm FD Closure"}
+                {isClosing ? "Closing FD..." : "Confirm FD Closure & Post to Ledger"}
               </Button>
             </>
           }
         >
-          {closingFd && (
-            <div className="space-y-3 text-xs text-neutral-700">
-              <p>
-                Closing <span className="font-bold text-neutral-900">{closingFd.fdNumber}</span> (Principal{" "}
-                <span className="font-bold">{formatINR(closingFd.principal)}</span>, Maturity{" "}
-                <span className="font-semibold">{formatDateIN(closingFd.maturityDate)}</span>).
-              </p>
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-900">
-                If closed before maturity, member receives <strong>60%</strong> of accrued interest and{" "}
-                <strong>40%</strong> is deducted as premature penalty, with an automatic Debit voucher posted to
-                the Fixed Deposit Ledger.
+          {closingFd && activeClosurePreview && (
+            <div className="space-y-4 text-xs text-neutral-700">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-extrabold text-amber-950">
+                    <ShieldCheck className="h-4 w-4 text-amber-700" />
+                    <span>
+                      {activeClosurePreview.is_premature
+                        ? `Premature Closure Settlement (${activeClosurePreview.days_elapsed} Days Held)`
+                        : "Matured Closure Settlement"}
+                    </span>
+                  </div>
+                  <Badge variant={activeClosurePreview.is_premature ? "warning" : "success"}>
+                    {activeClosurePreview.is_premature
+                      ? `${activeClosurePreview.payable_interest_percent}% Earned Interest Payable`
+                      : "100% Maturity Interest Payable"}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-white rounded-xl border border-amber-200/80 p-3">
+                  <div>
+                    <p className="text-neutral-500">Principal Invested</p>
+                    <p className="font-extrabold text-neutral-900 text-sm">{formatINR(closingFd.principal)}</p>
+                  </div>
+                  <div>
+                    <p className="text-neutral-500">Interest Earned Till Today (100%)</p>
+                    <p className="font-bold text-neutral-900 text-sm">{formatINR(activeClosurePreview.accrued_interest)}</p>
+                  </div>
+                  <div>
+                    <p className="text-neutral-500">
+                      Payable Interest ({activeClosurePreview.payable_interest_percent}%)
+                    </p>
+                    <p className="font-extrabold text-emerald-700 text-sm">{formatINR(activeClosurePreview.payable_interest)}</p>
+                  </div>
+                  <div>
+                    <p className="text-neutral-500">
+                      Penalty Deducted ({activeClosurePreview.penalty_percent}%)
+                    </p>
+                    <p className="font-bold text-rose-700 text-sm">{formatINR(activeClosurePreview.penalty_amount)}</p>
+                  </div>
+                  <div className="col-span-2">
+                    <p className="text-neutral-500">Final Payout to Customer</p>
+                    <p className="font-extrabold text-primary-700 text-base">
+                      {closurePaymentMode === "Cash"
+                        ? `${formatINR(cashRoundedPayout)} (rounded to whole ₹1 for cash payout)`
+                        : formatINR(activeClosurePreview.final_payout_amount)}
+                    </p>
+                  </div>
+                </div>
               </div>
+
+              <Select
+                label="Closure Payout Mode *"
+                value={closurePaymentMode}
+                onChange={(e) => setClosurePaymentMode(e.target.value as PaymentMode)}
+                options={[
+                  { label: "Bank Transfer (NEFT / IMPS / RTGS)", value: "Bank Transfer" },
+                  { label: "Cash (Branch Counter)", value: "Cash" },
+                  { label: "UPI", value: "UPI" },
+                  { label: "Cheque", value: "Cheque" },
+                ]}
+              />
+
+              <PaymentModeDetailsInput
+                mode={closurePaymentMode}
+                value={closurePaymentDetails}
+                onChange={setClosurePaymentDetails}
+                cashDenominations={closureDenominations}
+                onCashDenominationsChange={setClosureDenominations}
+                targetAmount={
+                  closurePaymentMode === "Cash"
+                    ? cashRoundedPayout
+                    : activeClosurePreview.final_payout_amount
+                }
+                direction="out"
+              />
             </div>
           )}
         </Modal>

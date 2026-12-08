@@ -3,24 +3,17 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, ShieldCheck, UserPlus } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, ShieldCheck, UserPlus } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Breadcrumbs, Button, Card, Input, Select, Stepper, useToast } from "@/components/ui";
+import { Badge, Breadcrumbs, Button, Card, Input, Select, Stepper, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { RBAC_SCREEN_GROUPS } from "@/lib/rbac";
 import { mapFrontendRoleToBackend, tarkaApi } from "@/services/tarkaApi";
 
 const STEPS = [
   { id: "personal", title: "Personal Info", description: "Identity & contact" },
   { id: "address", title: "Address & Emergency", description: "Residence & contact" },
-  { id: "role", title: "Role & Access", description: "Office & privileges" },
-];
-
-const PRIVILEGE_OPTIONS = [
-  { id: "dashboard_all", label: "Full Dashboard Visibility", desc: "Access all current society modules" },
-  { id: "member_onboard", label: "Member Onboarding", desc: "Add and view member profiles & KYC documents" },
-  { id: "share_fd", label: "Share Purchase & FD Booking", desc: "Issue member shares and book fixed deposits" },
-  { id: "gold_loan_ui", label: "Gold Loan Intake & EMI", desc: "Create Gold Loan applications and record EMI" },
-  { id: "ledger_exports", label: "Ledger & Report Exports", desc: "Post vouchers and export PDF / Excel / CSV" },
+  { id: "role", title: "Role & Access", description: "Office & RBAC preview" },
 ];
 
 export default function AddEmployeePage() {
@@ -29,6 +22,8 @@ export default function AddEmployeePage() {
   const { roles, rolePermissions, isBackendSession } = useAuth();
   const [step, setStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const assignableRoles = roles.filter((r) => r.id !== "admin");
   const [form, setForm] = useState({
     firstName: "",
@@ -36,6 +31,7 @@ export default function AddEmployeePage() {
     email: "",
     phone: "",
     password: "",
+    confirmPassword: "",
     address: "",
     city: "Pune",
     emergencyName: "",
@@ -49,30 +45,36 @@ export default function AddEmployeePage() {
     branch: "Tarka Main Office",
     dateOfJoining: "",
     employmentType: "Full-Time" as "Full-Time" | "Contract",
-    privileges: ["dashboard_all", "member_onboard"],
   });
 
   const selectedRoleDef = roles.find((r) => r.id === form.role);
-  const selectedRolePermCount = (rolePermissions[form.role] || []).length;
-
-  const togglePrivilege = (id: string) => {
-    setForm((prev) => ({
-      ...prev,
-      privileges: prev.privileges.includes(id)
-        ? prev.privileges.filter((p) => p !== id)
-        : [...prev.privileges, id],
-    }));
-  };
+  const selectedRolePerms = rolePermissions[form.role] || [];
+  const selectedRolePermCount = selectedRolePerms.length;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (step < STEPS.length - 1) {
+      setStep((s) => Math.min(STEPS.length - 1, s + 1));
+      return;
+    }
     if (isSubmitting) return;
     const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`.trim() || "New Society Staff";
     const email = form.email.trim() || `${fullName.toLowerCase().replace(/\s+/g, ".")}@tarkacoop.in`;
 
     if (isBackendSession) {
+      const cleanPhone = form.phone.replace(/\D/g, "");
+      if (!/^\d{10}$/.test(cleanPhone)) {
+        addToast({ type: "error", message: "Please enter a valid 10-digit phone number" });
+        setStep(0);
+        return;
+      }
       if (!form.password || form.password.length < 6) {
         addToast({ type: "error", message: "Please set an initial password (minimum 6 characters)" });
+        setStep(0);
+        return;
+      }
+      if (form.password !== form.confirmPassword) {
+        addToast({ type: "error", message: "Password and Confirm Password do not match" });
         setStep(0);
         return;
       }
@@ -81,7 +83,7 @@ export default function AddEmployeePage() {
         await tarkaApi.createEmployee({
           name: fullName,
           email,
-          phone: form.phone.trim() || undefined,
+          phone: cleanPhone,
           password: form.password,
           role: mapFrontendRoleToBackend(form.role),
           branch: form.branch,
@@ -90,7 +92,6 @@ export default function AddEmployeePage() {
             designation: form.designation.trim() || selectedRoleDef?.label || "Society Staff",
             employmentType: form.employmentType,
             dateOfJoining: form.dateOfJoining || new Date().toISOString().slice(0, 10),
-            privileges: form.privileges,
           },
         });
         addToast({
@@ -166,17 +167,73 @@ export default function AddEmployeePage() {
                 />
                 <Input
                   label="Phone Number *"
-                  placeholder="+91 98XXXXXXXX"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="98XXXXXXXX"
                   value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, phone: e.target.value.replace(/\D/g, "").slice(0, 10) })
+                  }
                 />
-                <Input
-                  label={isBackendSession ? "Initial Login Password *" : "Initial Login Password (Optional in Demo)"}
-                  type="password"
-                  placeholder="Minimum 6 characters"
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                />
+                <div className="space-y-1.5">
+                  <label htmlFor="emp-password" className="block text-xs font-semibold text-neutral-700">
+                    {isBackendSession
+                      ? "Initial Login Password *"
+                      : "Initial Login Password (Optional in Demo)"}
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="emp-password"
+                      type={showPassword ? "text" : "password"}
+                      placeholder="Minimum 6 characters"
+                      value={form.password}
+                      onChange={(e) => setForm({ ...form, password: e.target.value })}
+                      className="h-10 w-full rounded-xl border border-border bg-white px-3 pr-10 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="emp-confirm-password" className="block text-xs font-semibold text-neutral-700">
+                    {isBackendSession
+                      ? "Confirm Password *"
+                      : "Confirm Password (Optional in Demo)"}
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="emp-confirm-password"
+                      type={showConfirmPassword ? "text" : "password"}
+                      placeholder="Re-enter password"
+                      value={form.confirmPassword}
+                      onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
+                      className={`h-10 w-full rounded-xl border bg-white px-3 pr-10 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20 ${
+                        form.confirmPassword && form.confirmPassword !== form.password
+                          ? "border-error-500 focus:border-error-500"
+                          : "border-border focus:border-primary-500"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                    >
+                      {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  {form.confirmPassword && form.confirmPassword !== form.password && (
+                    <p className="text-xs text-error-600 font-medium">Passwords do not match</p>
+                  )}
+                </div>
               </div>
             )}
 
@@ -201,9 +258,17 @@ export default function AddEmployeePage() {
                 />
                 <Input
                   label="Emergency Contact Phone"
-                  placeholder="+91 98XXXXXXXX"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="98XXXXXXXX"
                   value={form.emergencyPhone}
-                  onChange={(e) => setForm({ ...form, emergencyPhone: e.target.value })}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      emergencyPhone: e.target.value.replace(/\D/g, "").slice(0, 10),
+                    })
+                  }
                 />
               </div>
             )}
@@ -274,33 +339,53 @@ export default function AddEmployeePage() {
                 </div>
 
                 <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary-700">
-                    <ShieldCheck className="h-4 w-4" />
-                    <span>System Privileges (UI Preview)</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary-700">
+                      <ShieldCheck className="h-4 w-4" />
+                      <span>Role Access Preview (from RBAC)</span>
+                    </div>
+                    <Badge variant="primary">{selectedRolePermCount} active</Badge>
                   </div>
-                  <div className="space-y-2.5">
-                    {PRIVILEGE_OPTIONS.map((priv) => {
-                      const checked = form.privileges.includes(priv.id);
+                  <p className="text-xs text-neutral-500">
+                    Permissions below are automatically inherited from{" "}
+                    <span className="font-bold text-neutral-800">{selectedRoleDef?.label || form.role}</span>{" "}
+                    and managed centrally in{" "}
+                    <Link href="/rbac" className="font-semibold text-primary-700 hover:underline">
+                      RBAC Matrix
+                    </Link>
+                    .
+                  </p>
+                  <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                    {RBAC_SCREEN_GROUPS.map((group) => {
+                      const activeItems = group.items.filter((item) =>
+                        selectedRolePerms.includes(item.permission)
+                      );
+                      if (activeItems.length === 0) return null;
                       return (
-                        <label
-                          key={priv.id}
-                          className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
-                            checked ? "bg-blue-50/80 border-blue-300" : "bg-white border-border-light"
-                          }`}
+                        <div
+                          key={group.id}
+                          className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3 space-y-1.5"
                         >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => togglePrivilege(priv.id)}
-                            className="mt-1 rounded text-primary-600 focus:ring-primary-500"
-                          />
-                          <div>
-                            <p className="text-sm font-bold text-neutral-900">{priv.label}</p>
-                            <p className="text-xs text-neutral-500">{priv.desc}</p>
+                          <p className="text-xs font-extrabold text-neutral-900">{group.screen}</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {activeItems.map((item) => (
+                              <span
+                                key={item.permission}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-blue-200/80 text-[11px] font-semibold text-primary-800"
+                              >
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
+                                {item.label}
+                              </span>
+                            ))}
                           </div>
-                        </label>
+                        </div>
                       );
                     })}
+                    {selectedRolePermCount === 0 && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs text-amber-800">
+                        This role currently has no permissions assigned in RBAC Matrix.
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -316,12 +401,25 @@ export default function AddEmployeePage() {
                 Previous
               </Button>
               {step < STEPS.length - 1 ? (
-                <Button type="button" onClick={() => setStep((s) => Math.min(STEPS.length - 1, s + 1))}>
+                <Button
+                  key="next-step-btn"
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setStep((s) => Math.min(STEPS.length - 1, s + 1));
+                  }}
+                >
                   Next Step
                 </Button>
               ) : (
-                <Button type="submit" variant="success" icon={<CheckCircle2 className="h-4 w-4" />}>
-                  Create Employee
+                <Button
+                  key="submit-employee-btn"
+                  type="submit"
+                  variant="success"
+                  disabled={isSubmitting}
+                  icon={<CheckCircle2 className="h-4 w-4" />}
+                >
+                  {isSubmitting ? "Creating Employee..." : "Create Employee"}
                 </Button>
               )}
             </div>

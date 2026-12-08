@@ -35,15 +35,18 @@ import { useLanguage } from "@/context/LanguageContext";
 import {
   mapBackendFdProduct,
   mapBackendNotification,
+  mapMemberToCustomer,
   tarkaApi,
 } from "@/services/tarkaApi";
 import { formatINR } from "@/lib/utils";
 import type {
   CustomerNotificationRecord,
+  CustomerRecord,
   FdProductRecord,
   NotificationAudience,
   NotificationCategory,
   NotificationChannel,
+  NotificationTargetMember,
 } from "@/types";
 
 const CATEGORIES: Array<"All" | NotificationCategory> = [
@@ -59,7 +62,20 @@ const AUDIENCE_OPTIONS: NotificationAudience[] = [
   "FD Holders",
   "Gold Loan Borrowers",
   "Shareholders",
+  "Specific Member(s)",
 ];
+
+function formatAudienceSummary(
+  audience: string,
+  targetMembers?: NotificationTargetMember[]
+): string {
+  if (audience !== "Specific Member(s)") return audience;
+  if (!targetMembers || targetMembers.length === 0) return "Specific Member(s)";
+  if (targetMembers.length === 1) {
+    return `${targetMembers[0].full_name} (${targetMembers[0].member_id})`;
+  }
+  return `${targetMembers[0].full_name} + ${targetMembers.length - 1} more`;
+}
 
 const CHANNEL_OPTIONS: NotificationChannel[] = ["App Push", "WhatsApp", "SMS"];
 
@@ -73,7 +89,7 @@ function CustomerPhonePreview({
   title: string;
   message: string;
   category: NotificationCategory;
-  audience: NotificationAudience;
+  audience: string;
   channels: NotificationChannel[];
 }) {
   return (
@@ -135,6 +151,9 @@ export default function CustomerNotificationsPage() {
   const [previewItem, setPreviewItem] = useState<CustomerNotificationRecord | null>(null);
 
   const [fdProducts, setFdProducts] = useState<FdProductRecord[]>([]);
+  const [members, setMembers] = useState<CustomerRecord[]>([]);
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [memberSearch, setMemberSearch] = useState("");
   const [goldRates, setGoldRates] = useState({
     rate24KPerGram: 0,
     rate22KPerGram: 0,
@@ -160,12 +179,16 @@ export default function CustomerNotificationsPage() {
       tarkaApi.getNotifications(),
       tarkaApi.getFdProducts().catch(() => null),
       tarkaApi.getGoldLoanConfig().catch(() => null),
+      tarkaApi.getMembers().catch(() => null),
     ])
-      .then(([notifRows, fdRows, goldCfg]) => {
+      .then(([notifRows, fdRows, goldCfg, memberRows]) => {
         if (cancelled) return;
         setNotifications(notifRows.map(mapBackendNotification));
         if (fdRows && fdRows.length > 0) {
           setFdProducts(fdRows.map(mapBackendFdProduct));
+        }
+        if (memberRows && memberRows.length > 0) {
+          setMembers(memberRows.map(mapMemberToCustomer));
         }
         if (goldCfg?.rates_by_purity) {
           setGoldRates({
@@ -189,6 +212,19 @@ export default function CustomerNotificationsPage() {
       cancelled = true;
     };
   }, [isBackendSession, addToast]);
+
+  useEffect(() => {
+    try {
+      const qMemberId = new URLSearchParams(window.location.search).get("memberId");
+      if (qMemberId) {
+        setForm((prev) => ({ ...prev, audience: "Specific Member(s)" }));
+        setSelectedMemberIds([qMemberId]);
+        setIsComposeOpen(true);
+      }
+    } catch {
+      // ignore invalid query
+    }
+  }, []);
 
   const persistNotifications = (next: CustomerNotificationRecord[]) => {
     setNotifications(next);
@@ -261,6 +297,10 @@ export default function CustomerNotificationsPage() {
       addToast({ type: "error", message: "Please select at least one delivery channel" });
       return;
     }
+    if (form.audience === "Specific Member(s)" && selectedMemberIds.length === 0) {
+      addToast({ type: "error", message: "Please select at least one member" });
+      return;
+    }
 
     if (isBackendSession) {
       setIsSubmitting(true);
@@ -270,6 +310,8 @@ export default function CustomerNotificationsPage() {
           message: form.message.trim(),
           category: form.category,
           audience: form.audience,
+          target_member_ids:
+            form.audience === "Specific Member(s)" ? selectedMemberIds : undefined,
           channels: form.channels,
           linked_product_name: form.linkedProductName || undefined,
           status: form.publishNow ? "Live" : "Draft",
@@ -277,6 +319,8 @@ export default function CustomerNotificationsPage() {
         const mapped = mapBackendNotification(created);
         setNotifications((prev) => [mapped, ...prev]);
         setIsComposeOpen(false);
+        setSelectedMemberIds([]);
+        setMemberSearch("");
         setForm({
           title: "",
           message: "",
@@ -442,7 +486,11 @@ export default function CustomerNotificationsPage() {
     {
       key: "audience",
       header: "Target Audience",
-      render: (v) => <span className="text-xs font-semibold text-neutral-700">{String(v)}</span>,
+      render: (_, row) => (
+        <span className="text-xs font-semibold text-neutral-700">
+          {formatAudienceSummary(row.audience, row.targetMembers)}
+        </span>
+      ),
     },
     {
       key: "channels",
@@ -608,7 +656,15 @@ export default function CustomerNotificationsPage() {
               <Button variant="outline" onClick={() => setIsComposeOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" form="compose-notification-form" icon={<Send className="h-4 w-4" />}>
+              <Button
+                type="submit"
+                form="compose-notification-form"
+                disabled={
+                  isSubmitting ||
+                  (form.audience === "Specific Member(s)" && selectedMemberIds.length === 0)
+                }
+                icon={<Send className="h-4 w-4" />}
+              >
                 {form.publishNow ? "Publish to Customers" : "Save as Draft"}
               </Button>
             </>
@@ -687,6 +743,107 @@ export default function CustomerNotificationsPage() {
                   />
                 </div>
 
+                {form.audience === "Specific Member(s)" && (
+                  <div className="rounded-2xl border border-blue-200/90 bg-blue-50/35 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-neutral-900">
+                        Select Target Member(s) * ({selectedMemberIds.length} selected)
+                      </span>
+                      {selectedMemberIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMemberIds([])}
+                          className="text-[11px] font-semibold text-primary-700 hover:underline cursor-pointer"
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+
+                    {selectedMemberIds.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedMemberIds.map((mId) => {
+                          const found = members.find((m) => m.memberId === mId);
+                          return (
+                            <span
+                              key={mId}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-600 text-white text-[11px] font-semibold"
+                            >
+                              {found ? `${found.fullName} (${found.memberId})` : mId}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedMemberIds((prev) => prev.filter((id) => id !== mId))
+                                }
+                                className="hover:opacity-80 cursor-pointer"
+                                aria-label={`Remove ${mId}`}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <Input
+                      placeholder="Search member by name, ID, or mobile..."
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      leftIcon={<Search className="h-4 w-4" />}
+                    />
+
+                    <div className="max-h-40 overflow-y-auto rounded-xl border border-border bg-white divide-y divide-border-light">
+                      {members
+                        .filter((m) => {
+                          const q = memberSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            m.fullName.toLowerCase().includes(q) ||
+                            m.memberId.toLowerCase().includes(q) ||
+                            m.phone.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((m) => {
+                          const checked = selectedMemberIds.includes(m.memberId);
+                          return (
+                            <label
+                              key={m.memberId}
+                              className="flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-neutral-50 cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setSelectedMemberIds((prev) =>
+                                      prev.includes(m.memberId)
+                                        ? prev.filter((id) => id !== m.memberId)
+                                        : [...prev, m.memberId]
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 rounded text-primary-600"
+                                />
+                                <span className="font-semibold text-neutral-900 truncate">
+                                  {m.fullName}
+                                </span>
+                                <span className="font-mono text-[11px] text-primary-700">
+                                  ({m.memberId})
+                                </span>
+                              </div>
+                              <span className="text-[11px] text-neutral-500 shrink-0">{m.phone}</span>
+                            </label>
+                          );
+                        })}
+                      {members.length === 0 && (
+                        <p className="p-3 text-xs text-neutral-500 text-center">
+                          No active members found.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <label htmlFor="notif-message" className="block text-xs font-semibold text-neutral-700">
                     Message for Customers *
@@ -748,7 +905,16 @@ export default function CustomerNotificationsPage() {
                   title={form.title}
                   message={form.message}
                   category={form.category}
-                  audience={form.audience}
+                  audience={
+                    form.audience === "Specific Member(s)" && selectedMemberIds.length > 0
+                      ? selectedMemberIds.length === 1
+                        ? (() => {
+                            const m = members.find((x) => x.memberId === selectedMemberIds[0]);
+                            return m ? `${m.fullName} (${m.memberId})` : selectedMemberIds[0];
+                          })()
+                        : `${selectedMemberIds.length} Selected Members`
+                      : form.audience
+                  }
                   channels={form.channels}
                 />
               </div>
@@ -827,7 +993,7 @@ export default function CustomerNotificationsPage() {
                 title={previewItem.title}
                 message={previewItem.message}
                 category={previewItem.category}
-                audience={previewItem.audience}
+                audience={formatAudienceSummary(previewItem.audience, previewItem.targetMembers)}
                 channels={previewItem.channels}
               />
             </div>

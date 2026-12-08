@@ -1,6 +1,6 @@
 import type { LedgerCategory } from "@/types";
 
-export type LedgerTileId = "all" | LedgerCategory;
+export type LedgerTileId = "all" | "denominations" | LedgerCategory;
 
 export interface LedgerTileMeta {
   id: LedgerTileId;
@@ -15,6 +15,12 @@ export const LEDGER_TILES: LedgerTileMeta[] = [
     title: "All Accounts (Complete Book)",
     subtitle: "View every voucher across the society",
     iconBg: "bg-blue-50 text-primary-700",
+  },
+  {
+    id: "denominations",
+    title: "Cash Denominations Book",
+    subtitle: "Branch cash receipts, payouts & note counts",
+    iconBg: "bg-teal-50 text-teal-700",
   },
   {
     id: "gold_loan",

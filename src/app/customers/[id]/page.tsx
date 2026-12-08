@@ -13,13 +13,29 @@ import {
   Eye,
   FileText,
   Landmark,
+  Megaphone,
+  Pencil,
   PieChart,
   Plus,
+  Upload,
   User,
   XCircle,
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Badge, Breadcrumbs, Button, Card, FdCertificateModal, ShareCertificateModal, Table, Tabs, useToast, type TableColumn } from "@/components/ui";
+import {
+  Badge,
+  Breadcrumbs,
+  Button,
+  Card,
+  FdCertificateModal,
+  Input,
+  Modal,
+  ShareCertificateModal,
+  Table,
+  Tabs,
+  useToast,
+  type TableColumn,
+} from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { exportFdCertificatePdf, exportShareCertificatePdf } from "@/lib/reportExport";
@@ -37,7 +53,7 @@ import type { CustomerRecord, FixedDepositRecord, GoldLoanRecord, LedgerEntryRec
 
 export default function CustomerDetailPage() {
   const params = useParams<{ id: string }>();
-  const { isBackendSession } = useAuth();
+  const { isBackendSession, can } = useAuth();
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [customer, setCustomer] = useState<CustomerRecord | null>(null);
@@ -47,6 +63,23 @@ export default function CustomerDetailPage() {
   const [isUpdatingKyc, setIsUpdatingKyc] = useState(false);
   const [previewCert, setPreviewCert] = useState<SharePurchaseRecord | null>(null);
   const [previewFd, setPreviewFd] = useState<FixedDepositRecord | null>(null);
+
+  // Edit Member Profile modal state
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    fullName: "",
+    mobile: "",
+    email: "",
+    branch: "",
+    address: "",
+  });
+
+  // Upload KYC Documents modal state
+  const [isDocsOpen, setIsDocsOpen] = useState(false);
+  const [isUploadingDocs, setIsUploadingDocs] = useState(false);
+  const [aadharFile, setAadharFile] = useState<File | null>(null);
+  const [panFile, setPanFile] = useState<File | null>(null);
 
   useEffect(() => {
     if (!isBackendSession) {
@@ -318,6 +351,94 @@ export default function CustomerDetailPage() {
     },
   ];
 
+  const canManageCustomers = can("customers:create");
+
+  const openEditModal = () => {
+    if (!customer) return;
+    setEditForm({
+      fullName: customer.fullName === customer.memberId ? "" : customer.fullName,
+      mobile: customer.phone === "—" ? "" : customer.phone.replace(/\D/g, "").slice(-10),
+      email: customer.email === "—" ? "" : customer.email,
+      branch: customer.branch || "Tarka Main Office",
+      address: customer.address === "—" ? "" : customer.address,
+    });
+    setIsEditOpen(true);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isBackendSession || isSavingEdit) return;
+    const cleanName = editForm.fullName.trim();
+    const cleanMobile = editForm.mobile.replace(/\D/g, "");
+    if (!cleanName) {
+      addToast({ type: "error", message: "Full name is required" });
+      return;
+    }
+    if (cleanMobile.length !== 10) {
+      addToast({ type: "error", message: "Mobile number must be exactly 10 digits" });
+      return;
+    }
+
+    setIsSavingEdit(true);
+    try {
+      const updated = await tarkaApi.updateMember(params.id, {
+        full_name: cleanName,
+        mobile: cleanMobile,
+        email: editForm.email.trim() || null,
+        branch: editForm.branch.trim() || "Tarka Main Office",
+        address: editForm.address.trim() || null,
+      });
+      setBackendMember(updated);
+      setCustomer(mapMemberToCustomer(updated));
+      setIsEditOpen(false);
+      addToast({ type: "success", message: "Member details updated successfully" });
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to update member details",
+      });
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  const openDocsModal = () => {
+    setAadharFile(null);
+    setPanFile(null);
+    setIsDocsOpen(true);
+  };
+
+  const handleUploadDocuments = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isBackendSession || isUploadingDocs) return;
+    if (!aadharFile && !panFile) {
+      addToast({ type: "error", message: "Please select Aadhaar and/or PAN file to upload" });
+      return;
+    }
+
+    const fd = new FormData();
+    if (aadharFile) fd.append("aadhar", aadharFile);
+    if (panFile) fd.append("pan", panFile);
+
+    setIsUploadingDocs(true);
+    try {
+      const updated = await tarkaApi.uploadMemberDocuments(params.id, fd);
+      setBackendMember(updated);
+      setCustomer(mapMemberToCustomer(updated));
+      setAadharFile(null);
+      setPanFile(null);
+      setIsDocsOpen(false);
+      addToast({ type: "success", message: "KYC documents uploaded successfully" });
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to upload KYC documents",
+      });
+    } finally {
+      setIsUploadingDocs(false);
+    }
+  };
+
   const totalSharesValue = memberShares.reduce((sum, s) => sum + s.totalAmount, 0);
 
   if (!customer) {
@@ -390,16 +511,29 @@ export default function CustomerDetailPage() {
                 >
                   Verify KYC
                 </Button>
+                {customer.kycStatus !== "Verified" && (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={isUpdatingKyc || customer.kycStatus === "Rejected"}
+                    icon={<XCircle className="h-4 w-4" />}
+                    onClick={() => handleKycDecision("rejected")}
+                  >
+                    Reject KYC
+                  </Button>
+                )}
+              </>
+            )}
+            {can("notifications:publish") && (
+              <Link href={`/notifications?memberId=${encodeURIComponent(customer.memberId)}`} className="shrink-0">
                 <Button
                   size="sm"
-                  variant="danger"
-                  disabled={isUpdatingKyc || customer.kycStatus === "Rejected"}
-                  icon={<XCircle className="h-4 w-4" />}
-                  onClick={() => handleKycDecision("rejected")}
+                  className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-xs"
+                  icon={<Megaphone className="h-4 w-4" />}
                 >
-                  Reject KYC
+                  Send Notification
                 </Button>
-              </>
+              </Link>
             )}
             <Link href="/customers" className="shrink-0">
               <Button
@@ -425,9 +559,21 @@ export default function CustomerDetailPage() {
                 content: (
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 pt-2">
                     <div className="rounded-2xl border border-blue-200/70 bg-linear-to-b from-blue-50/50 to-white p-5 space-y-4">
-                      <h2 className="text-base font-bold text-neutral-900">
-                        {t("customers.profileTitle", "Member Profile")}
-                      </h2>
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-base font-bold text-neutral-900">
+                          {t("customers.profileTitle", "Member Profile")}
+                        </h2>
+                        {isBackendSession && canManageCustomers && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            icon={<Pencil className="h-3.5 w-3.5" />}
+                            onClick={openEditModal}
+                          >
+                            Edit
+                          </Button>
+                        )}
+                      </div>
                       <dl className="space-y-2.5 text-sm">
                         <div className="flex justify-between gap-2">
                           <dt className="text-neutral-500">Member ID</dt>
@@ -461,9 +607,21 @@ export default function CustomerDetailPage() {
                     </div>
 
                     <div className="lg:col-span-2 rounded-2xl border border-border-light p-5 space-y-4">
-                      <h2 className="text-base font-bold text-neutral-900">
-                        {t("customers.kycChecklist", "KYC Documents Checklist")}
-                      </h2>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="text-base font-bold text-neutral-900">
+                          {t("customers.kycChecklist", "KYC Documents Checklist")}
+                        </h2>
+                        {isBackendSession && canManageCustomers && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            icon={<Upload className="h-3.5 w-3.5" />}
+                            onClick={openDocsModal}
+                          >
+                            Upload / Replace Documents
+                          </Button>
+                        )}
+                      </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         {[
                           {
@@ -476,8 +634,6 @@ export default function CustomerDetailPage() {
                             url: backendMember?.pan_url || null,
                             tint: "bg-violet-50/70 border-violet-200/80",
                           },
-                          { name: "Passport Photo", url: null, tint: "bg-emerald-50/70 border-emerald-200/80" },
-                          { name: "Address / Electricity Bill", url: null, tint: "bg-amber-50/70 border-amber-200/80" },
                         ].map((doc) => (
                           <div
                             key={doc.name}
@@ -500,14 +656,12 @@ export default function CustomerDetailPage() {
                                     <ExternalLink className="h-3 w-3" />
                                   </a>
                                 ) : (
-                                  <p className="text-xs text-neutral-500">
-                                    {isBackendSession ? "Not uploaded" : "Sample document preview"}
-                                  </p>
+                                  <p className="text-xs text-neutral-500">Not uploaded</p>
                                 )}
                               </div>
                             </div>
-                            <Badge variant={doc.url || customer.kycStatus === "Verified" ? "success" : "neutral"}>
-                              {doc.url ? "Uploaded" : customer.kycStatus === "Verified" ? "Checked" : "Pending"}
+                            <Badge variant={doc.url ? "success" : "warning"}>
+                              {doc.url ? "Uploaded" : "Not Uploaded"}
                             </Badge>
                           </div>
                         ))}
@@ -640,6 +794,145 @@ export default function CustomerDetailPage() {
           title={t("shares.certPreviewTitle", "Share Certificate Preview")}
         />
         <FdCertificateModal certificate={previewFd} onClose={() => setPreviewFd(null)} />
+
+        {/* Edit Member Profile Modal */}
+        <Modal
+          isOpen={isEditOpen}
+          onClose={() => {
+            if (!isSavingEdit) setIsEditOpen(false);
+          }}
+          title={`Edit Member Details — ${customer.memberId}`}
+          subtitle="Update contact information, branch, or residential address"
+          icon={<Pencil className="h-5 w-5" />}
+          size="md"
+          footer={
+            <>
+              <Button variant="outline" disabled={isSavingEdit} onClick={() => setIsEditOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" form="edit-member-form" loading={isSavingEdit}>
+                Save Changes
+              </Button>
+            </>
+          }
+        >
+          <form id="edit-member-form" onSubmit={handleSaveEdit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label="Full Name *"
+                value={editForm.fullName}
+                onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                placeholder="Member full name"
+                required
+              />
+              <Input
+                label="Mobile Number (10 digits) *"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                value={editForm.mobile}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, mobile: e.target.value.replace(/\D/g, "").slice(0, 10) })
+                }
+                placeholder="10-digit mobile"
+                required
+              />
+              <Input
+                label="Email Address"
+                type="email"
+                value={editForm.email}
+                onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                placeholder="member@example.com"
+              />
+              <Input
+                label="Office / Branch *"
+                value={editForm.branch}
+                onChange={(e) => setEditForm({ ...editForm, branch: e.target.value })}
+                placeholder="Tarka Main Office"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="edit-member-address" className="block text-xs font-semibold text-neutral-700">
+                Residential Address
+              </label>
+              <textarea
+                id="edit-member-address"
+                rows={3}
+                value={editForm.address}
+                onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                placeholder="Complete residential address"
+                className="w-full rounded-xl border border-border bg-white p-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+              />
+            </div>
+          </form>
+        </Modal>
+
+        {/* Upload / Replace KYC Documents Modal */}
+        <Modal
+          isOpen={isDocsOpen}
+          onClose={() => {
+            if (!isUploadingDocs) setIsDocsOpen(false);
+          }}
+          title={`Upload / Replace KYC Documents — ${customer.memberId}`}
+          subtitle="Upload Aadhaar and/or PAN card copy (PDF, JPG, PNG)"
+          icon={<Upload className="h-5 w-5" />}
+          size="md"
+          footer={
+            <>
+              <Button variant="outline" disabled={isUploadingDocs} onClick={() => setIsDocsOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="upload-docs-form"
+                loading={isUploadingDocs}
+                disabled={!aadharFile && !panFile}
+                icon={<Upload className="h-4 w-4" />}
+              >
+                Upload Documents
+              </Button>
+            </>
+          }
+        >
+          <form id="upload-docs-form" onSubmit={handleUploadDocuments} className="space-y-4">
+            <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-neutral-900">Aadhaar Document</span>
+                <Badge variant={backendMember?.aadhar_url ? "success" : "warning"}>
+                  {backendMember?.aadhar_url ? "Currently Uploaded" : "Not Uploaded"}
+                </Badge>
+              </div>
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                onChange={(e) => setAadharFile(e.target.files?.[0] || null)}
+                className="block w-full text-xs text-neutral-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 cursor-pointer"
+              />
+              {aadharFile && (
+                <p className="text-[11px] font-semibold text-emerald-700">Selected: {aadharFile.name}</p>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-violet-200/80 bg-violet-50/40 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-neutral-900">PAN Card Copy</span>
+                <Badge variant={backendMember?.pan_url ? "success" : "warning"}>
+                  {backendMember?.pan_url ? "Currently Uploaded" : "Not Uploaded"}
+                </Badge>
+              </div>
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                onChange={(e) => setPanFile(e.target.files?.[0] || null)}
+                className="block w-full text-xs text-neutral-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-violet-50 file:text-violet-700 hover:file:bg-violet-100 cursor-pointer"
+              />
+              {panFile && (
+                <p className="text-[11px] font-semibold text-emerald-700">Selected: {panFile.name}</p>
+              )}
+            </div>
+          </form>
+        </Modal>
       </div>
     </DashboardLayout>
   );

@@ -4,7 +4,21 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
 import { formatDateIN } from "@/lib/utils";
+import { formatPaymentDetailsSummary } from "@/components/ui/PaymentModeDetailsInput";
+import { hasBackendSession } from "@/services/api";
+import { tarkaApi } from "@/services/tarkaApi";
 import type { FixedDepositRecord, LoanDisbursementRecord, SharePurchaseRecord } from "@/types";
+
+function triggerBlobDownload(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export interface ExportColumn {
   header: string;
@@ -352,6 +366,20 @@ async function exportCertificatePdf(spec: CertificatePdfSpec) {
 }
 
 export async function exportShareCertificatePdf(cert: SharePurchaseRecord) {
+  if (hasBackendSession() && cert.id) {
+    try {
+      const blob = await tarkaApi.fetchShareCertificatePdfBlob(cert.id);
+      triggerBlobDownload(blob, `TARKA_Share_Certificate_${sanitizePdf(cert.certificateNo)}.pdf`);
+      return;
+    } catch {
+      // Fallback to local PDF if backend fetch fails
+    }
+  }
+  const paySummary = formatPaymentDetailsSummary(
+    cert.paymentMode,
+    cert.paymentDetails,
+    cert.paymentReference
+  );
   await exportCertificatePdf({
     bannerTitle: "SHARE ALLOTMENT CERTIFICATE",
     statement: `This is to certify that ${cert.memberName} (Member ID: ${cert.memberId}) is the registered holder of ${cert.shares} Equity Share(s) of face value Rs. ${cert.faceValue.toLocaleString("en-IN")} each, totaling Rs. ${cert.totalAmount.toLocaleString("en-IN")}, allotted in Tarka Urban Co-op Credit Society Ltd.`,
@@ -362,7 +390,7 @@ export async function exportShareCertificatePdf(cert: SharePurchaseRecord) {
       "Shares",
       "Face Value",
       "Total Amount",
-      "Mode",
+      "Mode & Reference",
       "Allotment Date",
       "Status",
     ],
@@ -373,7 +401,7 @@ export async function exportShareCertificatePdf(cert: SharePurchaseRecord) {
       String(cert.shares),
       `Rs. ${cert.faceValue.toLocaleString("en-IN")}`,
       `Rs. ${cert.totalAmount.toLocaleString("en-IN")}`,
-      cert.paymentMode,
+      paySummary ? `${cert.paymentMode} (${paySummary})` : cert.paymentMode,
       formatDateIN(cert.purchaseDate),
       cert.status,
     ],
@@ -383,9 +411,23 @@ export async function exportShareCertificatePdf(cert: SharePurchaseRecord) {
 }
 
 export async function exportFdCertificatePdf(fd: FixedDepositRecord) {
+  if (hasBackendSession() && fd.id) {
+    try {
+      const blob = await tarkaApi.fetchFdCertificatePdfBlob(fd.id);
+      triggerBlobDownload(blob, `TARKA_FD_Certificate_${sanitizePdf(fd.fdNumber)}.pdf`);
+      return;
+    } catch {
+      // Fallback to local PDF if backend fetch fails
+    }
+  }
+  const paySummary = formatPaymentDetailsSummary(
+    fd.paymentMode,
+    fd.paymentDetails,
+    fd.paymentReference
+  );
   await exportCertificatePdf({
     bannerTitle: "FIXED DEPOSIT RECEIPT & CERTIFICATE",
-    statement: `This is to certify that ${fd.memberName} (Member ID: ${fd.memberId}) has placed a Fixed Deposit of Rs. ${fd.principal.toLocaleString("en-IN")} at ${fd.interestRatePA}% P.A. for ${fd.tenureMonths} Months with Tarka Urban Co-op Credit Society Ltd., maturing on ${formatDateIN(fd.maturityDate)} for Rs. ${fd.maturityAmount.toLocaleString("en-IN")}.`,
+    statement: `This is to certify that ${fd.memberName} (Member ID: ${fd.memberId}) has placed a Fixed Deposit of Rs. ${fd.principal.toLocaleString("en-IN")} at ${fd.interestRatePA}% P.A. for ${fd.tenureMonths} Months with Tarka Urban Co-op Credit Society Ltd., maturing on ${formatDateIN(fd.maturityDate)} for Rs. ${fd.maturityAmount.toLocaleString("en-IN")}.${paySummary ? ` Receipt Mode: ${fd.paymentMode} (${paySummary}).` : ""}`,
     tableHeaders: [
       "FD Number",
       "Member ID",
@@ -418,10 +460,15 @@ export async function exportFdCertificatePdf(fd: FixedDepositRecord) {
 export async function exportDisbursementVoucherPdf(disb: LoanDisbursementRecord) {
   const paidTo = disb.paidToName || disb.accountHolderName || disb.memberName;
   const amountPaid = disb.disbursedAmount ?? disb.netDisbursementAmount;
+  const paySummary = formatPaymentDetailsSummary(
+    disb.payoutMethod,
+    disb.paymentDetails,
+    disb.utrReference
+  );
 
   await exportCertificatePdf({
     bannerTitle: "LOAN DISBURSEMENT RECORD VOUCHER",
-    statement: `This is to confirm that Rs. ${amountPaid.toLocaleString("en-IN")} (Sanctioned Rs. ${disb.sanctionedAmount.toLocaleString("en-IN")} less fee Rs. ${disb.processingFee.toLocaleString("en-IN")}) for Loan ${disb.loanNo} was recorded as paid to ${paidTo} (${disb.memberId}) via ${disb.payoutMethod || "Bank Transfer"} (Txn ID: ${disb.utrReference || "-"}).`,
+    statement: `This is to confirm that Rs. ${amountPaid.toLocaleString("en-IN")} (Sanctioned Rs. ${disb.sanctionedAmount.toLocaleString("en-IN")} less fee Rs. ${disb.processingFee.toLocaleString("en-IN")}) for Loan ${disb.loanNo} was recorded as paid to ${paidTo} (${disb.memberId}) via ${disb.payoutMethod || "Bank Transfer"} (${paySummary || `Txn ID: ${disb.utrReference || "-"}`}).`,
     tableHeaders: [
       "Loan No",
       "Member",
@@ -429,7 +476,7 @@ export async function exportDisbursementVoucherPdf(disb: LoanDisbursementRecord)
       "Sanctioned",
       "Amount Paid",
       "Mode",
-      "Transaction ID",
+      "Payment Details / Ref",
       "Recorded By",
     ],
     tableRow: [
@@ -439,7 +486,7 @@ export async function exportDisbursementVoucherPdf(disb: LoanDisbursementRecord)
       `Rs. ${disb.sanctionedAmount.toLocaleString("en-IN")}`,
       `Rs. ${amountPaid.toLocaleString("en-IN")}`,
       disb.payoutMethod || "-",
-      disb.utrReference || "-",
+      paySummary || disb.utrReference || "-",
       disb.disbursedBy || "-",
     ],
     refCode: disb.loanNo,

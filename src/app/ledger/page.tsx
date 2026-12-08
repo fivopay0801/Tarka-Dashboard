@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Banknote,
   BookOpen,
   Calendar,
   ChevronRight,
@@ -22,9 +23,15 @@ import {
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Breadcrumbs,
+  buildPaymentDetailsPayload,
   Button,
+  createEmptyDenominations,
+  createEmptyPaymentDetails,
   Input,
+  isPaymentModeValid,
   Modal,
+  PAYMENT_MODE_OPTIONS,
+  PaymentModeDetailsInput,
   Select,
   TrendChartCard,
   useToast,
@@ -42,7 +49,13 @@ import {
 import { exportToCsv, exportToExcel, exportToPdf, type ExportColumn } from "@/lib/reportExport";
 import { mapBackendLedgerEntry, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { LedgerCategory, LedgerEntryRecord } from "@/types";
+import type {
+  CashDenominationsPayload,
+  LedgerCategory,
+  LedgerEntryRecord,
+  PaymentDetailsPayload,
+  PaymentMode,
+} from "@/types";
 
 const EXPORT_COLS: ExportColumn[] = [
   { header: "Voucher No", key: "voucherNo" },
@@ -57,6 +70,7 @@ const EXPORT_COLS: ExportColumn[] = [
 
 const TILE_ICONS: Record<LedgerTileId, React.ReactNode> = {
   all: <Layers className="h-5 w-5" />,
+  denominations: <Banknote className="h-5 w-5" />,
   gold_loan: <Coins className="h-5 w-5" />,
   fixed_deposit: <Landmark className="h-5 w-5" />,
   share_capital: <PieChart className="h-5 w-5" />,
@@ -87,7 +101,14 @@ export default function LedgerPage() {
     type: "Credit" as "Credit" | "Debit",
     amount: "",
     branch: "Tarka Main Office",
+    paymentMode: "Bank Transfer" as PaymentMode,
   });
+  const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [paymentDetails, setPaymentDetails] = useState<PaymentDetailsPayload>(
+    createEmptyPaymentDetails
+  );
 
   useEffect(() => {
     if (!isBackendSession) return;
@@ -141,6 +162,22 @@ export default function LedgerPage() {
       return;
     }
 
+    const isCashMode = form.paymentMode === "Cash";
+    if (!isPaymentModeValid(form.paymentMode, paymentDetails, cashDenominations, numericAmount)) {
+      addToast({
+        type: "error",
+        message: isCashMode
+          ? `Cash denominations total (${formatINR(cashDenominations.total)}) must match entry amount (${formatINR(numericAmount)})`
+          : `Please complete all required ${form.paymentMode} payment details`,
+      });
+      return;
+    }
+
+    if (isCashMode && !Number.isInteger(numericAmount)) {
+      addToast({ type: "error", message: "Cash entries must be whole rupee amounts" });
+      return;
+    }
+
     if (isBackendSession) {
       setIsSubmitting(true);
       try {
@@ -153,10 +190,15 @@ export default function LedgerPage() {
           type: form.type,
           amount: numericAmount,
           branch: form.branch,
+          payment_mode: form.paymentMode,
+          cash_denominations: isCashMode ? cashDenominations : undefined,
+          payment_details: buildPaymentDetailsPayload(form.paymentMode, paymentDetails),
         });
         const mapped = mapBackendLedgerEntry(created);
         setEntries((prev) => [mapped, ...prev]);
         setVoucherOpen(false);
+        setCashDenominations(createEmptyDenominations());
+        setPaymentDetails(createEmptyPaymentDetails());
         setForm((prev) => ({
           ...prev,
           subLedger: "",
@@ -235,6 +277,7 @@ export default function LedgerPage() {
         credits: consolidated.totalCredits,
         debits: consolidated.totalDebits,
       },
+      denominations: { count: 0, credits: 0, debits: 0 },
       gold_loan: { count: 0, credits: 0, debits: 0 },
       fixed_deposit: { count: 0, credits: 0, debits: 0 },
       share_capital: { count: 0, credits: 0, debits: 0 },
@@ -244,10 +287,16 @@ export default function LedgerPage() {
 
     for (const entry of dateFilteredEntries) {
       const bucket = map[entry.ledgerCategory];
-      if (!bucket) continue;
-      bucket.count += 1;
-      if (entry.type === "Credit") bucket.credits += entry.amount;
-      else bucket.debits += entry.amount;
+      if (bucket) {
+        bucket.count += 1;
+        if (entry.type === "Credit") bucket.credits += entry.amount;
+        else bucket.debits += entry.amount;
+      }
+      if (entry.paymentMode === "Cash" && entry.cashDenominations) {
+        map.denominations.count += 1;
+        if (entry.type === "Credit") map.denominations.credits += entry.amount;
+        else map.denominations.debits += entry.amount;
+      }
     }
 
     return map;
@@ -614,7 +663,13 @@ export default function LedgerPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <Select
+                label="Payment Mode *"
+                value={form.paymentMode}
+                onChange={(e) => setForm({ ...form, paymentMode: e.target.value as PaymentMode })}
+                options={PAYMENT_MODE_OPTIONS}
+              />
               <Input
                 label="Loan / FD / Share No. (Optional)"
                 placeholder="e.g. GL-2026-3041"
@@ -628,6 +683,16 @@ export default function LedgerPage() {
                 onChange={(e) => setForm({ ...form, particulars: e.target.value })}
               />
             </div>
+
+            <PaymentModeDetailsInput
+              mode={form.paymentMode}
+              value={paymentDetails}
+              onChange={setPaymentDetails}
+              cashDenominations={cashDenominations}
+              onCashDenominationsChange={setCashDenominations}
+              targetAmount={Number(form.amount) || 0}
+              direction={form.type === "Credit" ? "in" : "out"}
+            />
           </form>
         </Modal>
       </div>

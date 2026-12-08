@@ -31,6 +31,8 @@ export const ALL_PERMISSIONS: Permission[] = [
   "customers:create",
   "shares:view",
   "shares:create",
+  "dividends:view",
+  "dividends:declare",
   "deposits:view",
   "deposits:create",
   "gold_loans:view",
@@ -190,6 +192,16 @@ export const RBAC_SCREEN_GROUPS: RbacScreenGroup[] = [
     ],
   },
   {
+    id: "dividends",
+    screen: "Dividends",
+    route: "/dividends",
+    viewPermission: "dividends:view",
+    items: [
+      { permission: "dividends:view", label: "View & Export Dividend Distribution Reports", kind: "view" },
+      { permission: "dividends:declare", label: "Generate & Save Dividend Distribution Reports", kind: "action" },
+    ],
+  },
+  {
     id: "deposits",
     screen: "Fixed Deposits (FD)",
     route: "/deposits",
@@ -320,6 +332,7 @@ export const ROUTE_PERMISSIONS: Record<string, Permission> = {
   "/dashboard": "dashboard:view",
   "/customers": "customers:view",
   "/shares": "shares:view",
+  "/dividends": "dividends:view",
   "/deposits": "deposits:view",
   "/gold-loans": "gold_loans:view",
   "/disbursements": "disbursements:view",

@@ -141,6 +141,10 @@ export default function AddCustomerPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (step < STEPS.length - 1) {
+      handleNextStep();
+      return;
+    }
     if (isSubmitting) return;
 
     if (missingAadhaarOrPan && !form.approvedByManager) {
@@ -155,10 +159,10 @@ export default function AddCustomerPage() {
     if (isBackendSession) {
       const cleanName = form.fullName.trim();
       const digitsOnlyPhone = form.phone.replace(/\D/g, "");
-      if (!cleanName || !/^\d{10,15}$/.test(digitsOnlyPhone)) {
+      if (!cleanName || !/^\d{10}$/.test(digitsOnlyPhone)) {
         addToast({
           type: "error",
-          message: "Please enter Full Name and a valid 10-15 digit Mobile Number",
+          message: "Please enter Full Name and a valid 10-digit Mobile Number",
         });
         setStep(0);
         return;
@@ -240,9 +244,14 @@ export default function AddCustomerPage() {
                 />
                 <Input
                   label="Mobile Number *"
-                  placeholder="+91 98XXXXXXXX"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="98XXXXXXXX"
                   value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, phone: e.target.value.replace(/\D/g, "").slice(0, 10) })
+                  }
                 />
                 <Input
                   label="Email Address"
@@ -470,11 +479,24 @@ export default function AddCustomerPage() {
                 Previous
               </Button>
               {step < STEPS.length - 1 ? (
-                <Button type="button" onClick={handleNextStep}>
+                <Button
+                  key="next-step-btn"
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleNextStep();
+                  }}
+                >
                   Next Step
                 </Button>
               ) : (
-                <Button type="submit" variant="success" disabled={isSubmitting} icon={<CheckCircle2 className="h-4 w-4" />}>
+                <Button
+                  key="submit-member-btn"
+                  type="submit"
+                  variant="success"
+                  disabled={isSubmitting}
+                  icon={<CheckCircle2 className="h-4 w-4" />}
+                >
                   {isSubmitting ? "Creating Member..." : "Submit Member Onboarding"}
                 </Button>
               )}

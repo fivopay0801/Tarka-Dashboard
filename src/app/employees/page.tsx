@@ -65,7 +65,7 @@ export default function EmployeesPage() {
     setEditingEmployee(emp);
     setEditForm({
       fullName: emp.fullName,
-      phone: emp.phone === "—" ? "" : emp.phone,
+      phone: emp.phone === "—" ? "" : emp.phone.replace(/\D/g, "").slice(-10),
       role: emp.role,
       department: emp.department || "Society Operations",
       designation: emp.designation || "",
@@ -82,13 +82,18 @@ export default function EmployeesPage() {
       addToast({ type: "error", message: "Staff name is required" });
       return;
     }
+    const cleanPhone = editForm.phone.replace(/\D/g, "");
+    if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+      addToast({ type: "error", message: "Phone number must be 10 digits" });
+      return;
+    }
 
     if (isBackendSession) {
       setIsSaving(true);
       try {
         const updated = await tarkaApi.updateEmployee(editingEmployee.id, {
           name: editForm.fullName.trim(),
-          phone: editForm.phone.trim() || null,
+          phone: cleanPhone || null,
           role: mapFrontendRoleToBackend(editForm.role),
           is_active: editForm.isActive,
           metadata: {
@@ -393,8 +398,14 @@ export default function EmployeesPage() {
               />
               <Input
                 label="Phone"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                placeholder="98XXXXXXXX"
                 value={editForm.phone}
-                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, phone: e.target.value.replace(/\D/g, "").slice(0, 10) })
+                }
               />
               <Select
                 label="Assigned Role *"

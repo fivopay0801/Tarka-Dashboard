@@ -12,6 +12,8 @@ export type Permission =
   | "customers:create"
   | "shares:view"
   | "shares:create"
+  | "dividends:view"
+  | "dividends:declare"
   | "deposits:view"
   | "deposits:create"
   | "gold_loans:view"
@@ -66,8 +68,39 @@ export interface SharePurchaseRecord {
   faceValue: number;
   totalAmount: number;
   purchaseDate: string;
-  paymentMode: "Cash" | "UPI" | "Bank Transfer";
+  paymentMode: PaymentMode;
+  paymentReference?: string | null;
+  paymentDetails?: PaymentDetailsPayload | null;
   status: "Allotted" | "Pending Approval";
+}
+
+export type PaymentMode = "Cash" | "UPI" | "Bank Transfer" | "Cheque";
+
+export interface PaymentDetailsPayload {
+  upi_id?: string;
+  transfer_type?: "NEFT" | "RTGS" | "IMPS";
+  bank_name?: string;
+  account_no?: string;
+  transaction_id?: string;
+  cheque_no?: string;
+  cheque_date?: string;
+  payment_date?: string;
+}
+
+export interface CashDenominationsPayload {
+  notes: Record<string, number>;
+  total: number;
+}
+
+export interface FdClosurePreview {
+  is_premature: boolean;
+  days_elapsed: number;
+  accrued_interest: number;
+  payable_interest_percent: number;
+  penalty_percent: number;
+  payable_interest: number;
+  penalty_amount: number;
+  final_payout_amount: number;
 }
 
 export interface FixedDepositRecord {
@@ -75,13 +108,35 @@ export interface FixedDepositRecord {
   fdNumber: string;
   memberId: string;
   memberName: string;
+  productId?: string;
+  productName?: string;
   principal: number;
   interestRatePA: number;
   tenureMonths: number;
+  payoutType?: "maturity" | "monthly";
+  expectedInterest?: number;
   maturityAmount: number;
+  prematurePayoutPercent: number;
+  prematurePenaltyPercent: number;
+  paymentMode?: string | null;
+  cashDenominations?: CashDenominationsPayload | null;
+  paymentReference?: string | null;
+  paymentDetails?: PaymentDetailsPayload | null;
+  nomineeName?: string | null;
   startDate: string;
   maturityDate: string;
   status: "Active" | "Matured" | "Premature Closed";
+  isPrematureClosed?: boolean;
+  closedAt?: string | null;
+  accruedInterest?: number | null;
+  payableInterest?: number | null;
+  penaltyAmount?: number | null;
+  finalPayoutAmount?: number | null;
+  closurePaymentMode?: string | null;
+  closureCashDenominations?: CashDenominationsPayload | null;
+  closurePaymentReference?: string | null;
+  closurePaymentDetails?: PaymentDetailsPayload | null;
+  closurePreview?: FdClosurePreview | null;
 }
 
 export interface FdProductRecord {
@@ -90,10 +145,13 @@ export interface FdProductRecord {
   name: string;
   interestRatePA: number;
   minAmount: number;
-  maxAmount: number;
+  maxAmount: number | null;
+  tenureMonths: number;
   minTenureMonths: number;
   maxTenureMonths: number;
-  payoutMode: "At Maturity" | "Monthly" | "Quarterly" | "All Modes";
+  payoutMode: "At Maturity" | "Monthly" | "All Modes";
+  prematurePayoutPercent: number;
+  prematurePenaltyPercent: number;
   status: "Active" | "Inactive";
 }
 
@@ -133,6 +191,10 @@ export interface LedgerEntryRecord {
   type: "Credit" | "Debit";
   amount: number;
   branch: string;
+  paymentMode?: string | null;
+  cashDenominations?: CashDenominationsPayload | null;
+  paymentReference?: string | null;
+  paymentDetails?: PaymentDetailsPayload | null;
 }
 
 export type DisbursementMethod = "IMPS" | "NEFT" | "RTGS" | "UPI" | "Cash" | "Cheque" | "Bank Transfer";
@@ -160,6 +222,7 @@ export interface LoanDisbursementRecord {
   upiId?: string;
   chequeNumber?: string;
   utrReference?: string;
+  paymentDetails?: PaymentDetailsPayload | null;
   remarks?: string;
   disbursedAt?: string;
   disbursedBy?: string;
@@ -171,7 +234,14 @@ export type NotificationAudience =
   | "All Members"
   | "FD Holders"
   | "Gold Loan Borrowers"
-  | "Shareholders";
+  | "Shareholders"
+  | "Specific Member(s)";
+
+export interface NotificationTargetMember {
+  id: number;
+  member_id: string;
+  full_name: string;
+}
 
 export type NotificationChannel = "App Push" | "WhatsApp" | "SMS";
 
@@ -181,6 +251,7 @@ export interface CustomerNotificationRecord {
   message: string;
   category: NotificationCategory;
   audience: NotificationAudience;
+  targetMembers?: NotificationTargetMember[];
   channels: NotificationChannel[];
   linkedProductName?: string;
   status: "Live" | "Draft" | "Archived";
@@ -202,4 +273,41 @@ export interface EmployeeRecord {
   dateOfJoining: string;
   status: "Active" | "On Leave";
   privileges: string[];
+}
+
+export interface DividendAllocation {
+  id?: number;
+  declaration_id?: number;
+  member_id: number;
+  member_code: string;
+  member_name: string;
+  branch: string;
+  shares_held: number;
+  share_percentage: number;
+  dividend_amount: number;
+}
+
+export interface DividendDeclaration {
+  id: number;
+  declaration_code: string;
+  title: string;
+  financial_year: string;
+  total_profit_pool: number;
+  total_eligible_shares: number;
+  dividend_per_share: number;
+  total_allocated_amount: number;
+  total_members: number;
+  notes?: string | null;
+  created_by_role?: string | null;
+  created_at: string;
+  allocations?: DividendAllocation[];
+}
+
+export interface DividendPreviewResponse {
+  total_profit_pool: number;
+  total_eligible_shares: number;
+  dividend_per_share: number;
+  total_allocated_amount: number;
+  total_members: number;
+  allocations: DividendAllocation[];
 }

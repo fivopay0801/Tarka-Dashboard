@@ -16,10 +16,10 @@ export interface ModalProps {
 }
 
 const sizeClasses: Record<NonNullable<ModalProps["size"]>, string> = {
-  sm: "max-w-md",
-  md: "max-w-lg",
-  lg: "max-w-2xl",
-  xl: "max-w-4xl",
+  sm: "max-w-lg",
+  md: "max-w-2xl",
+  lg: "max-w-3xl",
+  xl: "max-w-5xl",
 };
 
 export function Modal({
@@ -86,7 +86,7 @@ export function Modal({
             </button>
           </div>
         )}
-        <div className="px-6 py-5 max-h-[75vh] overflow-y-auto">{children}</div>
+        <div className="px-6 py-5 max-h-[82vh] overflow-y-auto">{children}</div>
         {footer && (
           <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-neutral-200/80 bg-neutral-50/80">
             {footer}

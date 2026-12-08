@@ -12,7 +12,8 @@ export function formatINR(amount: number): string {
   })}`;
 }
 
-export function formatDateIN(dateStr: string): string {
+export function formatDateIN(dateStr?: string | null): string {
+  if (!dateStr || dateStr === "undefined" || dateStr === "null") return "—";
   const date = new Date(dateStr);
   if (Number.isNaN(date.getTime())) return dateStr;
   return date.toLocaleDateString("en-IN", {

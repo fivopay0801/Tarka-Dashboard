@@ -2,23 +2,20 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Banknote, BookOpen, Coins, Eye, EyeOff, Landmark, Loader2, Lock, Mail, Shield, ShieldCheck, UserCheck } from "lucide-react";
+import { ArrowRight, BookOpen, Coins, Eye, EyeOff, Landmark, Loader2, Lock, Mail, Shield, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { Button, Input, TarkaLogo, useToast } from "@/components/ui";
 import { LanguageSwitcher } from "@/components/layout/LanguageSwitcher";
-import { ROLE_DEFINITIONS } from "@/lib/rbac";
-import type { BuiltInRole } from "@/types";
 
 export default function LoginPage() {
   const router = useRouter();
   const { loginWithBackend, loginAsRole, isDemoModeEnabled } = useAuth();
   const { t } = useLanguage();
   const { addToast } = useToast();
-  const [email, setEmail] = useState("admin@tarkacoop.in");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<BuiltInRole>("admin");
   const [isSigningIn, setIsSigningIn] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -28,22 +25,11 @@ export default function LoginPage() {
     };
   }, []);
 
-  const handleRoleSelect = (role: BuiltInRole) => {
-    setSelectedRole(role);
-    setEmail(
-      role === "admin"
-        ? "admin@tarkacoop.in"
-        : role === "branch_manager"
-        ? "manager@tarkacoop.in"
-        : "cashier@tarkacoop.in"
-    );
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSigningIn) return;
     setIsSigningIn(true);
-    const res = await loginWithBackend(email.trim(), password, selectedRole);
+    const res = await loginWithBackend(email.trim(), password);
     setIsSigningIn(false);
 
     if (!res.ok) {
@@ -56,17 +42,19 @@ export default function LoginPage() {
 
     addToast({
       type: "success",
-      message: `Signed in as ${t(`roles.${selectedRole}`, ROLE_DEFINITIONS[selectedRole].label)}`,
+      message: res.user
+        ? `Signed in as ${res.user.fullName} (${res.user.designation})`
+        : "Signed in successfully",
     });
-    router.push("/dashboard");
+    router.push(res.redirectTo || "/dashboard");
   };
 
   const handleDemoLogin = () => {
     if (!isDemoModeEnabled) return;
-    loginAsRole(selectedRole);
+    loginAsRole("admin");
     addToast({
       type: "info",
-      message: `Previewing offline demo as ${t(`roles.${selectedRole}`, ROLE_DEFINITIONS[selectedRole].label)}`,
+      message: "Previewing offline demo as Chairman",
     });
     router.push("/dashboard");
   };
@@ -165,54 +153,16 @@ export default function LoginPage() {
                 {t("login.title", "Staff Sign In")}
               </h2>
               <p className="text-xs text-neutral-500 leading-relaxed">
-                Select your role and sign in to access your Tarka Society workspace.
+                Enter your email and password to access your Tarka Society workspace.
               </p>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Role Selector Cards */}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-neutral-700">{t("login.roleLabel", "Select Role")}</p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {[
-                    { id: "admin" as BuiltInRole, sub: "Full Access", icon: <Shield className="h-4 w-4" /> },
-                    { id: "branch_manager" as BuiltInRole, sub: "Operations", icon: <UserCheck className="h-4 w-4" /> },
-                    { id: "cashier" as BuiltInRole, sub: "Disbursements", icon: <Banknote className="h-4 w-4" /> },
-                  ].map((item) => {
-                    const active = selectedRole === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => handleRoleSelect(item.id)}
-                        className={`flex flex-col items-start gap-2 p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                          active
-                            ? "bg-blue-50 border-primary-600 ring-2 ring-primary-500/15"
-                            : "bg-white border-border hover:bg-neutral-50"
-                        }`}
-                      >
-                        <div
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                            active ? "bg-primary-600 text-white" : "bg-neutral-100 text-neutral-600"
-                          }`}
-                        >
-                          {item.icon}
-                        </div>
-                        <div className="min-w-0 w-full">
-                          <p className="text-[11px] font-extrabold text-neutral-900 leading-tight">
-                            {t(`roles.${item.id}`, ROLE_DEFINITIONS[item.id].label)}
-                          </p>
-                          <p className="text-[10px] text-neutral-500 mt-0.5 leading-tight">{item.sub}</p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
               <Input
                 label={t("login.emailLabel", "Employee Email")}
                 type="email"
+                placeholder="name@tarkacoop.in"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 leftIcon={<Mail className="h-4 w-4" />}

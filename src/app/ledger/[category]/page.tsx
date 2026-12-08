@@ -7,9 +7,11 @@ import {
   ArrowDownLeft,
   ArrowLeft,
   ArrowUpRight,
+  Banknote,
   BookOpen,
   Calendar,
   Download,
+  Eye,
   FileSpreadsheet,
   Plus,
   RotateCcw,
@@ -19,10 +21,18 @@ import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
   Breadcrumbs,
+  buildPaymentDetailsPayload,
   Button,
   Card,
+  createEmptyDenominations,
+  createEmptyPaymentDetails,
+  formatDenominationParts,
+  INR_DENOMINATIONS,
   Input,
+  isPaymentModeValid,
   Modal,
+  PAYMENT_MODE_OPTIONS,
+  PaymentModeDetailsInput,
   Select,
   Table,
   useToast,
@@ -41,7 +51,13 @@ import {
 import { exportToCsv, exportToExcel, exportToPdf, type ExportColumn } from "@/lib/reportExport";
 import { mapBackendLedgerEntry, tarkaApi } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { LedgerCategory, LedgerEntryRecord } from "@/types";
+import type {
+  CashDenominationsPayload,
+  LedgerCategory,
+  LedgerEntryRecord,
+  PaymentDetailsPayload,
+  PaymentMode,
+} from "@/types";
 
 const EXPORT_COLS: ExportColumn[] = [
   { header: "Voucher No", key: "voucherNo" },
@@ -63,7 +79,9 @@ export default function LedgerCategoryDetailPage() {
   const tileId: LedgerTileId =
     LEDGER_TILES.some((tile) => tile.id === params.category) ? (params.category as LedgerTileId) : "all";
   const tileMeta = LEDGER_TILES.find((tile) => tile.id === tileId) || LEDGER_TILES[0];
-  const defaultVoucherCategory: LedgerCategory = tileId === "all" ? "gold_loan" : tileId;
+  const isDenominationsBook = tileId === "denominations";
+  const defaultVoucherCategory: LedgerCategory =
+    tileId === "all" || isDenominationsBook ? "cash_bank" : tileId;
 
   const [entries, setEntries] = useState<LedgerEntryRecord[]>([]);
   const [fromDate, setFromDate] = useState("");
@@ -72,6 +90,7 @@ export default function LedgerCategoryDetailPage() {
   const [search, setSearch] = useState("");
   const [voucherOpen, setVoucherOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [notePreviewEntry, setNotePreviewEntry] = useState<LedgerEntryRecord | null>(null);
 
   const [form, setForm] = useState({
     ledgerCategory: defaultVoucherCategory,
@@ -82,7 +101,14 @@ export default function LedgerCategoryDetailPage() {
     type: "Credit" as "Credit" | "Debit",
     amount: "",
     branch: "Tarka Main Office",
+    paymentMode: (isDenominationsBook ? "Cash" : "Bank Transfer") as PaymentMode,
   });
+  const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [paymentDetails, setPaymentDetails] = useState<PaymentDetailsPayload>(
+    createEmptyPaymentDetails
+  );
 
   useEffect(() => {
     try {
@@ -142,6 +168,22 @@ export default function LedgerCategoryDetailPage() {
       return;
     }
 
+    const isCashMode = form.paymentMode === "Cash";
+    if (!isPaymentModeValid(form.paymentMode, paymentDetails, cashDenominations, numericAmount)) {
+      addToast({
+        type: "error",
+        message: isCashMode
+          ? `Cash denominations total (${formatINR(cashDenominations.total)}) must match entry amount (${formatINR(numericAmount)})`
+          : `Please complete all required ${form.paymentMode} payment details`,
+      });
+      return;
+    }
+
+    if (isCashMode && !Number.isInteger(numericAmount)) {
+      addToast({ type: "error", message: "Cash entries must be whole rupee amounts" });
+      return;
+    }
+
     if (isBackendSession) {
       setIsSubmitting(true);
       try {
@@ -154,12 +196,21 @@ export default function LedgerCategoryDetailPage() {
           type: form.type,
           amount: numericAmount,
           branch: form.branch,
+          payment_mode: form.paymentMode,
+          cash_denominations: isCashMode ? cashDenominations : undefined,
+          payment_details: buildPaymentDetailsPayload(form.paymentMode, paymentDetails),
         });
         const mapped = mapBackendLedgerEntry(created);
-        if (tileId === "all" || mapped.ledgerCategory === tileId) {
+        if (
+          tileId === "all" ||
+          (isDenominationsBook && mapped.paymentMode === "Cash") ||
+          mapped.ledgerCategory === tileId
+        ) {
           setEntries((prev) => [mapped, ...prev]);
         }
         setVoucherOpen(false);
+        setCashDenominations(createEmptyDenominations());
+        setPaymentDetails(createEmptyPaymentDetails());
         setForm((prev) => ({
           ...prev,
           subLedger: "",
@@ -210,12 +261,38 @@ export default function LedgerCategoryDetailPage() {
 
   const categoryDateEntries = useMemo(() => {
     return entries.filter((entry) => {
-      if (tileId !== "all" && entry.ledgerCategory !== tileId) return false;
+      if (isDenominationsBook) {
+        if (entry.paymentMode !== "Cash" || !entry.cashDenominations) return false;
+      } else if (tileId !== "all" && entry.ledgerCategory !== tileId) {
+        return false;
+      }
       if (fromDate && entry.date < fromDate) return false;
       if (toDate && entry.date > toDate) return false;
       return true;
     });
-  }, [entries, tileId, fromDate, toDate]);
+  }, [entries, tileId, isDenominationsBook, fromDate, toDate]);
+
+  const drawerTotals = useMemo(() => {
+    const summary: Record<number, { inCount: number; outCount: number; netCount: number }> = {};
+    for (const d of INR_DENOMINATIONS) {
+      summary[d] = { inCount: 0, outCount: 0, netCount: 0 };
+    }
+    for (const entry of categoryDateEntries) {
+      if (entry.paymentMode !== "Cash" || !entry.cashDenominations?.notes) continue;
+      for (const d of INR_DENOMINATIONS) {
+        const c = Math.max(0, Math.floor(Number(entry.cashDenominations.notes[String(d)] || 0)));
+        if (c === 0) continue;
+        if (entry.type === "Credit") {
+          summary[d].inCount += c;
+          summary[d].netCount += c;
+        } else {
+          summary[d].outCount += c;
+          summary[d].netCount -= c;
+        }
+      }
+    }
+    return summary;
+  }, [categoryDateEntries]);
 
   const categoryTotals = useMemo(() => {
     const totalCredits = categoryDateEntries
@@ -268,7 +345,7 @@ export default function LedgerCategoryDetailPage() {
       render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
     },
     { key: "date", header: "Date", sortable: true, render: (v) => formatDateIN(String(v)) },
-    ...(tileId === "all"
+    ...(tileId === "all" || isDenominationsBook
       ? [
           {
             key: "ledgerCategory" as const,
@@ -288,6 +365,13 @@ export default function LedgerCategoryDetailPage() {
     { key: "subLedger", header: "Ref No" },
     { key: "particulars", header: "Details" },
     {
+      key: "paymentMode",
+      header: "Mode",
+      render: (v) => (
+        <Badge variant={v === "Cash" ? "success" : "neutral"}>{v ? String(v) : "—"}</Badge>
+      ),
+    },
+    {
       key: "type",
       header: "Direction",
       render: (v) => (
@@ -304,6 +388,24 @@ export default function LedgerCategoryDetailPage() {
           {formatINR(Number(v))}
         </span>
       ),
+    },
+    {
+      key: "id",
+      header: "Notes",
+      render: (_, row) =>
+        row.paymentMode === "Cash" && row.cashDenominations ? (
+          <button
+            type="button"
+            title="View Cash Denominations"
+            onClick={() => setNotePreviewEntry(row)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold cursor-pointer"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            Slip
+          </button>
+        ) : (
+          <span className="text-xs text-neutral-400">—</span>
+        ),
     },
   ];
 
@@ -516,6 +618,45 @@ export default function LedgerCategoryDetailPage() {
           </div>
         </Card>
 
+        {/* Branch Cash Drawer Denomination Summary (shown in Cash Denominations Book) */}
+        {isDenominationsBook && (
+          <Card className="rounded-2xl space-y-3 border-emerald-200/80 bg-linear-to-br from-emerald-50/50 via-white to-teal-50/30">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <Banknote className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-neutral-900">
+                    Branch Cash Drawer Denomination Register ({dateRangeLabel})
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    Physical note &amp; coin counts received vs paid out across all branch cash transactions
+                  </p>
+                </div>
+              </div>
+              <Badge variant="success">
+                Net Cash Drawer: {formatINR(categoryTotals.netBalance)}
+              </Badge>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
+              {INR_DENOMINATIONS.map((d) => {
+                const s = drawerTotals[d];
+                return (
+                  <div key={d} className="rounded-xl bg-white border border-border-light p-2.5 text-xs space-y-1">
+                    <p className="font-extrabold text-neutral-900">₹{d}</p>
+                    <p className="text-[11px] text-emerald-700 font-semibold">In: {s.inCount}</p>
+                    <p className="text-[11px] text-amber-700 font-semibold">Out: {s.outCount}</p>
+                    <p className="text-[11px] font-extrabold text-primary-700 border-t border-border-light pt-1">
+                      Net: {s.netCount}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        )}
+
         {/* Entries Table */}
         <Card className="rounded-2xl space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-border-light">
@@ -639,7 +780,13 @@ export default function LedgerCategoryDetailPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <Select
+                label="Payment Mode *"
+                value={form.paymentMode}
+                onChange={(e) => setForm({ ...form, paymentMode: e.target.value as PaymentMode })}
+                options={PAYMENT_MODE_OPTIONS}
+              />
               <Input
                 label="Loan / FD / Share No. (Optional)"
                 placeholder="e.g. GL-2026-3041"
@@ -653,7 +800,52 @@ export default function LedgerCategoryDetailPage() {
                 onChange={(e) => setForm({ ...form, particulars: e.target.value })}
               />
             </div>
+
+            <PaymentModeDetailsInput
+              mode={form.paymentMode}
+              value={paymentDetails}
+              onChange={setPaymentDetails}
+              cashDenominations={cashDenominations}
+              onCashDenominationsChange={setCashDenominations}
+              targetAmount={Number(form.amount) || 0}
+              direction={form.type === "Credit" ? "in" : "out"}
+            />
           </form>
+        </Modal>
+
+        {/* Cash Denomination Slip Modal */}
+        <Modal
+          isOpen={!!notePreviewEntry}
+          onClose={() => setNotePreviewEntry(null)}
+          title={notePreviewEntry ? `Cash Denomination Slip — ${notePreviewEntry.voucherNo}` : "Cash Slip"}
+          subtitle={notePreviewEntry ? `${notePreviewEntry.accountHead} • ${formatDateIN(notePreviewEntry.date)}` : ""}
+          icon={<Banknote className="h-5 w-5" />}
+          size="md"
+          footer={
+            <Button variant="outline" onClick={() => setNotePreviewEntry(null)}>
+              Close
+            </Button>
+          }
+        >
+          {notePreviewEntry && (
+            <div className="space-y-3 text-xs">
+              <div className="p-3 rounded-xl bg-neutral-50 border border-border-light space-y-1">
+                <p className="font-bold text-neutral-900">{notePreviewEntry.particulars}</p>
+                <p className="text-neutral-500">
+                  Direction: <strong>{notePreviewEntry.type === "Credit" ? "Cash In (Credit)" : "Cash Out (Debit)"}</strong> • Total:{" "}
+                  <strong>{formatINR(notePreviewEntry.amount)}</strong>
+                </p>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {formatDenominationParts(notePreviewEntry.cashDenominations).map((part) => (
+                  <div key={part.denom} className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
+                    <span className="font-extrabold text-neutral-900">₹{part.denom} × {part.count}</span>
+                    <span className="font-bold text-emerald-700">{formatINR(part.subtotal)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </Modal>
       </div>
     </DashboardLayout>

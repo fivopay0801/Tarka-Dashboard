@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Eye, Landmark, Percent, Plus, Search } from "lucide-react";
+import { CheckCircle2, Eye, Landmark, Percent, Plus, Search, ShieldCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
@@ -24,22 +24,22 @@ import type { FdProductRecord } from "@/types";
 
 export default function FdProductsPage() {
   const router = useRouter();
-  const { isBackendSession } = useAuth();
+  const { isBackendSession, can } = useAuth();
   const { addToast } = useToast();
   const [products, setProducts] = useState<FdProductRecord[]>([]);
   const [search, setSearch] = useState("");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
-    code: "",
     interestRatePA: "8.75",
+    tenureMonths: "12",
     minAmount: "10000",
-    maxAmount: "2500000",
-    minTenureMonths: "6",
-    maxTenureMonths: "60",
+    maxAmount: "",
     payoutMode: "All Modes" as FdProductRecord["payoutMode"],
-    status: "Active" as FdProductRecord["status"],
+    prematurePayoutPercent: "60",
+    isActive: true,
   });
 
   useEffect(() => {
@@ -63,90 +63,85 @@ export default function FdProductsPage() {
     };
   }, [isBackendSession, addToast]);
 
-  const persistProducts = (next: FdProductRecord[]) => {
-    setProducts(next);
-  };
+  const canManageProducts = can("deposits:create");
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting || !isBackendSession) return;
+
     const minAmount = Number(form.minAmount);
-    const maxAmount = Number(form.maxAmount);
-    const minTenure = Number(form.minTenureMonths);
-    const maxTenure = Number(form.maxTenureMonths);
+    const maxAmount = form.maxAmount.trim() !== "" ? Number(form.maxAmount) : null;
+    const tenureMonths = Number(form.tenureMonths);
     const rate = Number(form.interestRatePA);
+    const prematurePayoutPct = Number(form.prematurePayoutPercent);
+    const prematurePenaltyPct = Math.round((100 - prematurePayoutPct) * 100) / 100;
 
     if (!form.name.trim()) {
       addToast({ type: "error", message: "Please enter an FD product name" });
       return;
     }
-    if (!Number.isFinite(rate) || rate <= 0) {
-      addToast({ type: "error", message: "Interest percentage must be greater than 0" });
+    if (!Number.isFinite(rate) || rate <= 0 || rate > 50) {
+      addToast({ type: "error", message: "Interest rate must be between 0.01% and 50%" });
       return;
     }
-    if (minAmount <= 0 || maxAmount < minAmount) {
-      addToast({ type: "error", message: "Max amount must be greater than or equal to Min amount" });
+    if (!Number.isInteger(tenureMonths) || tenureMonths < 1) {
+      addToast({ type: "error", message: "Tenure must be a whole number of months (minimum 1)" });
       return;
     }
-    if (minTenure <= 0 || maxTenure < minTenure) {
-      addToast({ type: "error", message: "Max tenure must be greater than or equal to Min tenure" });
+    if (!Number.isFinite(minAmount) || minAmount <= 0) {
+      addToast({ type: "error", message: "Minimum amount must be greater than ₹0" });
       return;
     }
-
-    if (isBackendSession) {
-      try {
-        const payoutType =
-          form.payoutMode === "At Maturity"
-            ? "maturity"
-            : form.payoutMode === "Monthly"
-            ? "monthly"
-            : "both";
-        const created = await tarkaApi.createFdProduct({
-          name: form.name.trim(),
-          tenure_months: maxTenure,
-          interest_rate: rate,
-          min_amount: minAmount,
-          max_amount: maxAmount,
-          payout_type: payoutType,
-        });
-        setProducts((prev) => [mapBackendFdProduct(created), ...prev]);
-        setIsAddOpen(false);
-        addToast({ type: "success", message: `FD Product "${created.name}" created in backend` });
-      } catch (err) {
-        addToast({
-          type: "error",
-          message: err instanceof Error ? err.message : "Failed to create FD product",
-        });
-      }
+    if (maxAmount !== null && (!Number.isFinite(maxAmount) || maxAmount < minAmount)) {
+      addToast({ type: "error", message: "Maximum amount must be greater than or equal to Minimum amount" });
+      return;
+    }
+    if (!Number.isFinite(prematurePayoutPct) || prematurePayoutPct < 0 || prematurePayoutPct > 100) {
+      addToast({ type: "error", message: "Premature earned interest payout % must be between 0 and 100" });
       return;
     }
 
-    const created: FdProductRecord = {
-      id: `fdp-${Date.now()}`,
-      code: form.code.trim().toUpperCase() || `FD-SCH-${products.length + 101}`,
-      name: form.name.trim(),
-      interestRatePA: rate,
-      minAmount,
-      maxAmount,
-      minTenureMonths: minTenure,
-      maxTenureMonths: maxTenure,
-      payoutMode: form.payoutMode,
-      status: form.status,
-    };
+    const payoutType =
+      form.payoutMode === "At Maturity"
+        ? "maturity"
+        : form.payoutMode === "Monthly"
+        ? "monthly"
+        : "both";
 
-    persistProducts([created, ...products]);
-    setIsAddOpen(false);
-    setForm({
-      name: "",
-      code: "",
-      interestRatePA: "8.75",
-      minAmount: "10000",
-      maxAmount: "2500000",
-      minTenureMonths: "6",
-      maxTenureMonths: "60",
-      payoutMode: "All Modes",
-      status: "Active",
-    });
-    addToast({ type: "success", message: `FD Product "${created.name}" added` });
+    setIsSubmitting(true);
+    try {
+      const created = await tarkaApi.createFdProduct({
+        name: form.name.trim(),
+        tenure_months: tenureMonths,
+        interest_rate: rate,
+        min_amount: minAmount,
+        max_amount: maxAmount,
+        payout_type: payoutType,
+        premature_payout_percent: prematurePayoutPct,
+        premature_penalty_percent: prematurePenaltyPct,
+        is_active: form.isActive,
+      });
+      setProducts((prev) => [mapBackendFdProduct(created), ...prev]);
+      setIsAddOpen(false);
+      setForm({
+        name: "",
+        interestRatePA: "8.75",
+        tenureMonths: "12",
+        minAmount: "10000",
+        maxAmount: "",
+        payoutMode: "All Modes",
+        prematurePayoutPercent: "60",
+        isActive: true,
+      });
+      addToast({ type: "success", message: `FD Product "${created.name}" created` });
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to create FD product",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const filtered = products.filter(
@@ -178,24 +173,29 @@ export default function FdProductsPage() {
       render: (v) => <Badge variant="info">{String(v)}% P.A.</Badge>,
     },
     {
-      key: "minAmount",
-      header: "Min - Max Amount",
-      render: (_, row) => (
-        <span className="font-semibold text-neutral-800">
-          {formatINR(row.minAmount)} – {formatINR(row.maxAmount)}
-        </span>
-      ),
+      key: "tenureMonths",
+      header: "Tenure",
+      render: (v) => <span className="font-semibold text-neutral-700">{String(v)} Months</span>,
     },
     {
-      key: "minTenureMonths",
-      header: "Tenure Range",
+      key: "minAmount",
+      header: "Deposit Limits",
       render: (_, row) => (
-        <span className="text-neutral-700">
-          {row.minTenureMonths} – {row.maxTenureMonths} Months
+        <span className="font-semibold text-neutral-800">
+          {formatINR(row.minAmount)} – {row.maxAmount !== null ? formatINR(row.maxAmount) : "No Limit"}
         </span>
       ),
     },
     { key: "payoutMode", header: "Payout Mode" },
+    {
+      key: "prematurePayoutPercent",
+      header: "Premature Rule",
+      render: (_, row) => (
+        <span className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full whitespace-nowrap">
+          {row.prematurePayoutPercent}% Paid / {row.prematurePenaltyPercent}% Penalty
+        </span>
+      ),
+    },
     {
       key: "status",
       header: "Status",
@@ -208,7 +208,7 @@ export default function FdProductsPage() {
         <Link
           href={`/deposits/products/${row.id}`}
           aria-label={`View details for ${row.name}`}
-          title="View Product Details"
+          title="View & Edit Product"
           className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
         >
           <Eye className="h-4 w-4" />
@@ -221,7 +221,7 @@ export default function FdProductsPage() {
     {
       label: "Total FD Products",
       value: String(products.length),
-      sub: "Configured society schemes",
+      sub: "Pre-configured society schemes",
       cardClass: "bg-linear-to-br from-violet-50 via-white to-violet-50/70 border-violet-200/80",
       iconClass: "bg-violet-100 text-violet-700",
       icon: <Landmark className="h-4 w-4" />,
@@ -229,7 +229,7 @@ export default function FdProductsPage() {
     {
       label: "Active Schemes",
       value: String(activeCount),
-      sub: "Available for new bookings",
+      sub: "Selectable for new FD bookings",
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
       icon: <CheckCircle2 className="h-4 w-4" />,
@@ -244,6 +244,8 @@ export default function FdProductsPage() {
     },
   ];
 
+  const previewPenalty = Math.max(0, Math.round((100 - (Number(form.prematurePayoutPercent) || 0)) * 100) / 100);
+
   return (
     <DashboardLayout>
       <div className="space-y-5">
@@ -256,18 +258,20 @@ export default function FdProductsPage() {
                 { label: "FD Products" },
               ]}
             />
-            <h1 className="text-2xl font-extrabold text-white">FD Products & Schemes</h1>
+            <h1 className="text-2xl font-extrabold text-white">FD Products &amp; Schemes</h1>
             <p className="text-sm text-blue-100">
-              Configure Fixed Deposit product names, interest percentages, min/max amounts, and tenures.
+              All interest rates, tenures, deposit limits, and premature closure rules are defined here and inherited at FD booking.
             </p>
           </div>
-          <Button
-            className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
-            icon={<Plus className="h-4 w-4" />}
-            onClick={() => setIsAddOpen(true)}
-          >
-            Add FD Product
-          </Button>
+          {canManageProducts && (
+            <Button
+              className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
+              icon={<Plus className="h-4 w-4" />}
+              onClick={() => setIsAddOpen(true)}
+            >
+              Add FD Product
+            </Button>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -298,18 +302,20 @@ export default function FdProductsPage() {
 
         <Modal
           isOpen={isAddOpen}
-          onClose={() => setIsAddOpen(false)}
+          onClose={() => {
+            if (!isSubmitting) setIsAddOpen(false);
+          }}
           title="Add Fixed Deposit (FD) Product"
-          subtitle="Configure deposit scheme rates, payout mode, amounts, and tenure limits"
+          subtitle="Pre-decide rates, tenure, payout mode, limits, and premature closure penalty (products can only be deactivated later, never deleted)"
           icon={<Landmark className="h-5 w-5" />}
           size="lg"
           footer={
             <>
-              <Button variant="outline" onClick={() => setIsAddOpen(false)}>
+              <Button variant="outline" disabled={isSubmitting} onClick={() => setIsAddOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" form="add-fd-product-form">
-                Save FD Product
+              <Button type="submit" form="add-fd-product-form" disabled={isSubmitting}>
+                {isSubmitting ? "Saving..." : "Save FD Product"}
               </Button>
             </>
           }
@@ -317,40 +323,43 @@ export default function FdProductsPage() {
           <form id="add-fd-product-form" onSubmit={handleCreateProduct} className="space-y-4">
             <div className="rounded-xl border border-neutral-200/80 bg-neutral-50/70 p-4 space-y-3">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-neutral-700">
-                1. Scheme Details
+                1. Scheme Terms &amp; Rate
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <Input
                   label="FD Product Name *"
-                  placeholder="e.g. Tarka Mahila Samruddhi FD"
+                  placeholder="e.g. Tarka Suraksha 12M FD"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   required
                 />
                 <Input
-                  label="Scheme Code"
-                  placeholder="e.g. FD-MSL-24 (auto if blank)"
-                  value={form.code}
-                  onChange={(e) => setForm({ ...form, code: e.target.value })}
-                />
-                <Input
-                  label="Interest Percentage (% P.A.) *"
+                  label="Interest Rate (% P.A.) *"
                   type="number"
                   step="0.05"
                   min="0.1"
+                  max="50"
                   value={form.interestRatePA}
                   onChange={(e) => setForm({ ...form, interestRatePA: e.target.value })}
                   required
                 />
+                <Input
+                  label="Fixed Tenure (Months) *"
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={form.tenureMonths}
+                  onChange={(e) => setForm({ ...form, tenureMonths: e.target.value })}
+                  required
+                />
                 <Select
-                  label="Interest Payout Mode"
+                  label="Allowed Payout Mode"
                   value={form.payoutMode}
                   onChange={(e) => setForm({ ...form, payoutMode: e.target.value as FdProductRecord["payoutMode"] })}
                   options={[
-                    { label: "All Modes", value: "All Modes" },
-                    { label: "At Maturity", value: "At Maturity" },
-                    { label: "Monthly", value: "Monthly" },
-                    { label: "Quarterly", value: "Quarterly" },
+                    { label: "All Modes (Maturity & Monthly)", value: "All Modes" },
+                    { label: "At Maturity Only", value: "At Maturity" },
+                    { label: "Monthly Interest Only", value: "Monthly" },
                   ]}
                 />
               </div>
@@ -358,9 +367,9 @@ export default function FdProductsPage() {
 
             <div className="rounded-xl border border-blue-200/70 bg-blue-50/35 p-4 space-y-3">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-primary-800">
-                2. Deposit Limits, Tenure &amp; Status
+                2. Deposit Limits &amp; Status
               </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <Input
                   label="Minimum Amount (₹) *"
                   type="number"
@@ -370,37 +379,47 @@ export default function FdProductsPage() {
                   required
                 />
                 <Input
-                  label="Maximum Amount (₹) *"
+                  label="Maximum Amount (₹)"
                   type="number"
                   min={1}
+                  placeholder="Blank = No limit"
                   value={form.maxAmount}
                   onChange={(e) => setForm({ ...form, maxAmount: e.target.value })}
-                  required
-                />
-                <Input
-                  label="Minimum Tenure (Months) *"
-                  type="number"
-                  min={1}
-                  value={form.minTenureMonths}
-                  onChange={(e) => setForm({ ...form, minTenureMonths: e.target.value })}
-                  required
-                />
-                <Input
-                  label="Maximum Tenure (Months) *"
-                  type="number"
-                  min={1}
-                  value={form.maxTenureMonths}
-                  onChange={(e) => setForm({ ...form, maxTenureMonths: e.target.value })}
-                  required
                 />
                 <Select
-                  label="Product Status"
-                  value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value as FdProductRecord["status"] })}
+                  label="Initial Status"
+                  value={form.isActive ? "Active" : "Inactive"}
+                  onChange={(e) => setForm({ ...form, isActive: e.target.value === "Active" })}
                   options={[
                     { label: "Active", value: "Active" },
                     { label: "Inactive", value: "Inactive" },
                   ]}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-900">
+                <ShieldCheck className="h-4 w-4 text-amber-700" />
+                <span>3. Premature Closure Policy</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <Input
+                  label="Payable % of Earned Interest *"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={form.prematurePayoutPercent}
+                  onChange={(e) => setForm({ ...form, prematurePayoutPercent: e.target.value })}
+                  helperText="Default 60% of accrued interest till closure day"
+                  required
+                />
+                <Input
+                  label="Penalty Deducted (%)"
+                  value={`${previewPenalty}%`}
+                  disabled
+                  helperText="Automatically 100% − Payable %"
                 />
               </div>
             </div>
