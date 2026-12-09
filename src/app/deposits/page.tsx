@@ -393,11 +393,11 @@ export default function DepositsPage() {
         </div>
 
         <TrendChartCard
-          title="Fixed Deposit Trend (₹ in Lakhs)"
+          title="Fixed Deposit Trend (₹)"
           subtitle="Monitor FD corpus growth and active accounts by week or month"
           weeklyData={trendData.weekly}
           monthlyData={trendData.monthly}
-          primaryLabel="FD Corpus (₹L)"
+          primaryLabel="FD Corpus (₹)"
           secondaryLabel="Active Accounts"
           primaryColor="#7C3AED"
           secondaryColor="#0B8A3E"

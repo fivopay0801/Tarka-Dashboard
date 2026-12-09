@@ -364,14 +364,14 @@ export default function SharesPage() {
         </div>
 
         <TrendChartCard
-          title="Share Capital Mobilization (₹ in Lakhs)"
+          title="Share Capital Mobilization (₹)"
           subtitle="Track share allotments and capital growth by week or month"
           weeklyData={trendData.weekly}
           monthlyData={trendData.monthly}
           primaryLabel="Share Capital (₹L)"
           primaryColor="#7C3AED"
           valuePrefix="₹"
-          valueSuffix="L"
+          valueSuffix=""
           icon={<PieChart className="h-4 w-4" />}
           iconBgClass="bg-violet-50 text-violet-700"
         />

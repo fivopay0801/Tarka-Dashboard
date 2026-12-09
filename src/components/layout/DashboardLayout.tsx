@@ -7,6 +7,7 @@ import {
   Banknote,
   BarChart3,
   BookOpen,
+  Clock,
   Coins,
   FileSpreadsheet,
   LayoutDashboard,
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { TarkaLogo } from "@/components/ui";
+import { tarkaApi } from "@/services/tarkaApi";
 import type { Permission } from "@/types";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { RoleSwitcher } from "./RoleSwitcher";
@@ -45,8 +47,54 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [isHovered, setIsHovered] = useState(false);
   const leaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pathname = usePathname();
-  const { user, roles, can, logout } = useAuth();
+  const { user, roles, can, logout, isBackendSession } = useAuth();
   const { t } = useLanguage();
+  const [nowLabel, setNowLabel] = useState<string>("");
+  const [headerGoldRates, setHeaderGoldRates] = useState<{
+    r24: number;
+    r22: number;
+    r18: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      const datePart = now.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+      const timePart = now.toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+      });
+      setNowLabel(`${datePart} • ${timePart}`);
+    };
+    updateClock();
+    const id = setInterval(updateClock, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!isBackendSession || !can("gold_loans:view")) return;
+    let cancelled = false;
+    tarkaApi
+      .getGoldLoanConfig()
+      .then((cfg) => {
+        if (cancelled || !cfg?.rates_by_purity) return;
+        setHeaderGoldRates({
+          r24: Number(cfg.rates_by_purity["24K"] || 0),
+          r22: Number(cfg.rates_by_purity["22K"] || 0),
+          r18: Number(cfg.rates_by_purity["18K"] || 0),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isBackendSession, can]);
 
   const handleMouseEnter = () => {
     if (leaveTimeoutRef.current) {
@@ -351,6 +399,26 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {headerGoldRates && headerGoldRates.r24 > 0 && (
+              <Link
+                href="/gold-loans"
+                title="Live Society Gold Valuation Rates"
+                className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-amber-200/90 bg-amber-50/75 text-xs font-semibold text-amber-900 hover:bg-amber-100/70 transition-colors"
+              >
+                <Coins className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                <span className="font-bold">24K: ₹{headerGoldRates.r24.toLocaleString("en-IN")}/g</span>
+                <span className="hidden xl:inline text-amber-400">•</span>
+                <span className="hidden xl:inline">22K: ₹{headerGoldRates.r22.toLocaleString("en-IN")}/g</span>
+                <span className="hidden 2xl:inline text-amber-400">•</span>
+                <span className="hidden 2xl:inline">18K: ₹{headerGoldRates.r18.toLocaleString("en-IN")}/g</span>
+              </Link>
+            )}
+            {nowLabel && (
+              <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border-light bg-slate-50 text-xs font-semibold text-neutral-700 tabular-nums">
+                <Clock className="h-3.5 w-3.5 text-primary-600 shrink-0" />
+                <span>{nowLabel}</span>
+              </div>
+            )}
             <RoleSwitcher />
             <LanguageSwitcher />
           </div>

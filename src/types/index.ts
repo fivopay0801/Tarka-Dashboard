@@ -171,6 +171,9 @@ export interface GoldLoanRecord {
   minPrincipalRule: number;
   nextDueDate: string;
   status: "Active" | "Pending Review" | "Overdue" | "Closed";
+  disbursementStatus?: "pending_disbursement" | "assigned_to_cashier" | "disbursed" | null;
+  disbursedAt?: string | null;
+  reviewRemarks?: string | null;
 }
 
 export type LedgerCategory =

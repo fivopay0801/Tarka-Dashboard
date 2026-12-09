@@ -313,7 +313,7 @@ export default function DashboardPage() {
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-neutral-900">
-                    {t("dashboard.portfolioGrowth", "Portfolio Growth (₹ in Lakhs)")}
+                    {t("dashboard.portfolioGrowth", "Portfolio Growth (₹)")}
                   </h2>
                   <p className="text-xs text-neutral-500">
                     {t(
@@ -355,25 +355,54 @@ export default function DashboardPage() {
 
             <div className="h-72 w-full pt-2">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 20, right: 8, left: -12, bottom: 0 }}>
+                <BarChart
+                  data={chartData.map((d) => ({
+                    ...d,
+                    fdVal: d.fdAmount ?? Math.round((d.fdLakhs || 0) * 100000),
+                    goldVal: d.goldLoanAmount ?? Math.round((d.goldLoanLakhs || 0) * 100000),
+                    sharesVal: d.sharesAmount ?? Math.round((d.sharesLakhs || 0) * 100000),
+                  }))}
+                  margin={{ top: 20, right: 8, left: 10, bottom: 0 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#475569" }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 12, fill: "#475569" }} axisLine={false} tickLine={false} />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: "#475569" }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) => `₹${Number(v).toLocaleString("en-IN")}`}
+                  />
                   <Tooltip
+                    formatter={(value: unknown) => formatINR(Number(value) || 0)}
                     contentStyle={{
                       borderRadius: "12px",
                       border: "1px solid #E2E8F0",
                       boxShadow: "0 10px 25px -5px rgba(15,23,42,0.12)",
                     }}
                   />
-                  <Bar dataKey="fdLakhs" name={t("dashboard.fdShort", "FD")} fill="#1D5BF2" radius={[6, 6, 0, 0]}>
-                    <LabelList dataKey="fdLakhs" position="top" style={{ fontSize: 10, fontWeight: 700, fill: "#1E293B" }} />
+                  <Bar dataKey="fdVal" name={t("dashboard.fdShort", "FD")} fill="#1D5BF2" radius={[6, 6, 0, 0]}>
+                    <LabelList
+                      dataKey="fdVal"
+                      position="top"
+                      formatter={(v: unknown) => (Number(v) > 0 ? formatINR(Number(v)) : "0")}
+                      style={{ fontSize: 9, fontWeight: 700, fill: "#1E293B" }}
+                    />
                   </Bar>
-                  <Bar dataKey="goldLoanLakhs" name={t("dashboard.goldLoansShort", "Gold Loans")} fill="#F59E0B" radius={[6, 6, 0, 0]}>
-                    <LabelList dataKey="goldLoanLakhs" position="top" style={{ fontSize: 10, fontWeight: 700, fill: "#1E293B" }} />
+                  <Bar dataKey="goldVal" name={t("dashboard.goldLoansShort", "Gold Loans")} fill="#F59E0B" radius={[6, 6, 0, 0]}>
+                    <LabelList
+                      dataKey="goldVal"
+                      position="top"
+                      formatter={(v: unknown) => (Number(v) > 0 ? formatINR(Number(v)) : "0")}
+                      style={{ fontSize: 9, fontWeight: 700, fill: "#1E293B" }}
+                    />
                   </Bar>
-                  <Bar dataKey="sharesLakhs" name={t("dashboard.sharesShort", "Shares")} fill="#0B8A3E" radius={[6, 6, 0, 0]}>
-                    <LabelList dataKey="sharesLakhs" position="top" style={{ fontSize: 10, fontWeight: 700, fill: "#1E293B" }} />
+                  <Bar dataKey="sharesVal" name={t("dashboard.sharesShort", "Shares")} fill="#0B8A3E" radius={[6, 6, 0, 0]}>
+                    <LabelList
+                      dataKey="sharesVal"
+                      position="top"
+                      formatter={(v: unknown) => (Number(v) > 0 ? formatINR(Number(v)) : "0")}
+                      style={{ fontSize: 9, fontWeight: 700, fill: "#1E293B" }}
+                    />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>

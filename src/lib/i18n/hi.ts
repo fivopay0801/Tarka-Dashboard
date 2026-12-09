@@ -63,7 +63,7 @@ export const hi = {
     goldLoanBook: "गोल्ड लोन पोर्टफोलियो",
     shareCapital: "शेयर पूंजी",
     vsLastMonth: "पिछले माह से",
-    portfolioGrowth: "पोर्टफोलियो वृद्धि (₹ लाख में)",
+    portfolioGrowth: "पोर्टफोलियो वृद्धि (₹)",
     portfolioGrowthSub: "सावधि जमा, गोल्ड लोन और शेयर पूंजी में मासिक वृद्धि",
     portfolioMix: "पोर्टफोलियो विवरण",
     viewDetails: "विवरण देखें",

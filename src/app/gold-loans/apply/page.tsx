@@ -6,7 +6,12 @@ import { CheckCircle2, Coins, Info } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Breadcrumbs, Button, Card, Input, Select, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
-import { mapMemberToCustomer, tarkaApi, type BackendGoldLoanConfig } from "@/services/tarkaApi";
+import {
+  mapMemberToCustomer,
+  tarkaApi,
+  type BackendGoldLoanConfig,
+  type BackendGoldLoanQuote,
+} from "@/services/tarkaApi";
 import { formatINR } from "@/lib/utils";
 import type { CustomerRecord } from "@/types";
 
@@ -16,6 +21,7 @@ export default function ApplyGoldLoanPage() {
   const { addToast } = useToast();
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [config, setConfig] = useState<BackendGoldLoanConfig | null>(null);
+  const [liveQuote, setLiveQuote] = useState<BackendGoldLoanQuote | null>(null);
   const [rates, setRates] = useState({
     rate24KPerGram: 0,
     rate22KPerGram: 0,
@@ -81,16 +87,46 @@ export default function ApplyGoldLoanPage() {
   const processingFeePercent = config ? config.processing_fee_percent : 0.5;
 
   const weightNum = Number(form.grossWeightGrams) || 0;
+  const requestedNum = Number(form.requestedAmount) || 0;
+
+  useEffect(() => {
+    if (!isBackendSession || weightNum < 1) {
+      setLiveQuote(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      tarkaApi
+        .getGoldLoanQuote({
+          purity: form.purity,
+          weight_grams: weightNum,
+          requested_amount: requestedNum > 0 ? requestedNum : undefined,
+        })
+        .then((q) => {
+          if (!cancelled) setLiveQuote(q);
+        })
+        .catch(() => {
+          if (!cancelled) setLiveQuote(null);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isBackendSession, form.purity, weightNum, requestedNum]);
+
   const rateForPurity =
-    form.purity === "24K"
+    liveQuote?.rate_per_gram ??
+    (form.purity === "24K"
       ? rates.rate24KPerGram
       : form.purity === "18K"
       ? rates.rate18KPerGram
       : form.purity === "20K"
       ? Math.round((rates.rate24KPerGram * 20) / 24)
-      : rates.rate22KPerGram;
-  const estimatedMarketValue = Math.round(weightNum * rateForPurity);
-  const maxEligibleAmount = Math.round(estimatedMarketValue * (maxLtvPercent / 100));
+      : rates.rate22KPerGram);
+  const estimatedMarketValue = liveQuote?.market_value ?? Math.round(weightNum * rateForPurity);
+  const maxEligibleAmount =
+    liveQuote?.max_eligible_amount ?? Math.round(estimatedMarketValue * (maxLtvPercent / 100));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

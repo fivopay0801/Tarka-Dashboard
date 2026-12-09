@@ -46,6 +46,10 @@ export default function GoldLoansPage() {
     rate24KPerGram: "",
     rate22KPerGram: "",
     rate18KPerGram: "",
+    baseMonthlyRate: "2",
+    overdueMonthlyRate: "2.5",
+    overdueDaysThreshold: "180",
+    minPrincipalPayment: "500",
   });
 
   useEffect(() => {
@@ -68,6 +72,13 @@ export default function GoldLoansPage() {
             updatedAt: cfg.updated_at ? formatDateIN(cfg.updated_at) : "Live Backend Config",
             source: "Tarka Backend Config",
           });
+          setRateDraft((prev) => ({
+            ...prev,
+            baseMonthlyRate: String(cfg.base_monthly_rate ?? 2),
+            overdueMonthlyRate: String(cfg.overdue_monthly_rate ?? 2.5),
+            overdueDaysThreshold: String(cfg.overdue_days_threshold ?? 180),
+            minPrincipalPayment: String(cfg.min_principal_payment ?? 500),
+          }));
         }
       })
       .catch((err) => {
@@ -84,11 +95,12 @@ export default function GoldLoansPage() {
   }, [isBackendSession, addToast]);
 
   const openRateModal = () => {
-    setRateDraft({
+    setRateDraft((prev) => ({
+      ...prev,
       rate24KPerGram: String(rates.rate24KPerGram),
       rate22KPerGram: String(rates.rate22KPerGram),
       rate18KPerGram: String(rates.rate18KPerGram),
-    });
+    }));
     setIsRateModalOpen(true);
   };
 
@@ -107,6 +119,10 @@ export default function GoldLoansPage() {
         const updated = await tarkaApi.updateGoldLoanConfig({
           base_weight_grams: 1,
           base_price: r24,
+          base_monthly_rate: Number(rateDraft.baseMonthlyRate) || 2,
+          overdue_monthly_rate: Number(rateDraft.overdueMonthlyRate) || 2.5,
+          overdue_days_threshold: Number(rateDraft.overdueDaysThreshold) || 180,
+          min_principal_payment: Number(rateDraft.minPrincipalPayment) || 500,
         });
         setRates({
           rate24KPerGram: updated.rates_by_purity["24K"],
@@ -193,21 +209,37 @@ export default function GoldLoansPage() {
     {
       key: "status",
       header: "Status",
-      render: (v) => (
-        <Badge
-          dot
-          variant={
-            v === "Active"
-              ? "success"
-              : v === "Overdue"
-              ? "error"
-              : v === "Pending Review"
-              ? "warning"
-              : "neutral"
-          }
-        >
-          {String(v)}
-        </Badge>
+      render: (v, row) => (
+        <div className="space-y-1">
+          <Badge
+            dot
+            variant={
+              v === "Active"
+                ? "success"
+                : v === "Overdue"
+                ? "error"
+                : v === "Pending Review"
+                ? "warning"
+                : "neutral"
+            }
+          >
+            {String(v)}
+          </Badge>
+          {v === "Active" && row.disbursementStatus && (
+            <div>
+              {row.disbursementStatus === "disbursed" ? (
+                <span className="text-[10px] font-bold text-emerald-700">Disbursed</span>
+              ) : (
+                <Link
+                  href="/disbursements"
+                  className="text-[10px] font-bold text-amber-700 hover:underline"
+                >
+                  Pending Disbursement →
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
       ),
     },
     {
@@ -337,7 +369,7 @@ export default function GoldLoansPage() {
         </div>
 
         <TrendChartCard
-          title="Gold Loan Disbursement & Interest Trend (₹ in Lakhs)"
+          title="Gold Loan Disbursement & Interest Trend (₹)"
           subtitle="Monitor loan book and monthly interest collections by week or month"
           weeklyData={trendData.weekly}
           monthlyData={trendData.monthly}
@@ -346,7 +378,7 @@ export default function GoldLoansPage() {
           primaryColor="#E67E17"
           secondaryColor="#0B8A3E"
           valuePrefix="₹"
-          valueSuffix="L"
+          valueSuffix=""
           icon={<Coins className="h-4 w-4" />}
           iconBgClass="bg-amber-50 text-amber-700"
         />
@@ -406,6 +438,39 @@ export default function GoldLoansPage() {
                 value={rateDraft.rate18KPerGram}
                 onChange={(e) => setRateDraft({ ...rateDraft, rate18KPerGram: e.target.value })}
                 required
+              />
+            </div>
+
+            <div className="rounded-xl border border-blue-200/70 bg-blue-50/35 p-4 grid grid-cols-2 gap-3">
+              <Input
+                label="Base Monthly Rate (%)"
+                type="number"
+                step="0.1"
+                min={0.1}
+                value={rateDraft.baseMonthlyRate}
+                onChange={(e) => setRateDraft({ ...rateDraft, baseMonthlyRate: e.target.value })}
+              />
+              <Input
+                label="Overdue Monthly Rate (%)"
+                type="number"
+                step="0.1"
+                min={0.1}
+                value={rateDraft.overdueMonthlyRate}
+                onChange={(e) => setRateDraft({ ...rateDraft, overdueMonthlyRate: e.target.value })}
+              />
+              <Input
+                label="Overdue Threshold (Days)"
+                type="number"
+                min={1}
+                value={rateDraft.overdueDaysThreshold}
+                onChange={(e) => setRateDraft({ ...rateDraft, overdueDaysThreshold: e.target.value })}
+              />
+              <Input
+                label="Min Principal Payment (₹)"
+                type="number"
+                min={100}
+                value={rateDraft.minPrincipalPayment}
+                onChange={(e) => setRateDraft({ ...rateDraft, minPrincipalPayment: e.target.value })}
               />
             </div>
           </form>

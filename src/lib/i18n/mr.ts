@@ -63,7 +63,7 @@ export const mr = {
     goldLoanBook: "गोल्ड लोन पोर्टफोलिओ",
     shareCapital: "भाग भांडवल",
     vsLastMonth: "मागील महिन्यापेक्षा",
-    portfolioGrowth: "पोर्टफोलिओ वाढ (₹ लाखांमध्ये)",
+    portfolioGrowth: "पोर्टफोलिओ वाढ (₹)",
     portfolioGrowthSub: "मुदत ठेव, गोल्ड लोन आणि भाग भांडवलातील मासिक वाढ",
     portfolioMix: "पोर्टफोलिओ विभागणी",
     viewDetails: "तपशील पहा",

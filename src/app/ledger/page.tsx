@@ -543,7 +543,7 @@ export default function LedgerPage() {
 
         {/* Cashflow Trend Overview */}
         <TrendChartCard
-          title="Monthly Money In vs Money Out (₹ in Lakhs)"
+          title="Monthly Money In vs Money Out (₹)"
           subtitle="Track overall inflows and payouts over time"
           weeklyData={trendData.weekly}
           monthlyData={trendData.monthly}
@@ -552,7 +552,7 @@ export default function LedgerPage() {
           primaryColor="#0B8A3E"
           secondaryColor="#E67E17"
           valuePrefix="₹"
-          valueSuffix="L"
+          valueSuffix=""
           icon={<BookOpen className="h-4 w-4" />}
           iconBgClass="bg-blue-50 text-blue-700"
         />

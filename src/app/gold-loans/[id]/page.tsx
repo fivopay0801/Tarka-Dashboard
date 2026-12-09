@@ -62,13 +62,18 @@ function addMonthsIso(baseIso: string, monthOffset: number): { iso: string; mont
 function buildBackendSchedule(gl: BackendGoldLoan, mapped: GoldLoanRecord): InstallmentRow[] {
   const paidRows: InstallmentRow[] = (gl.payments || [])
     .slice()
-    .reverse()
+    .sort((a, b) => {
+      const timeDiff =
+        new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime();
+      return timeDiff !== 0 ? timeDiff : Number(a.id || 0) - Number(b.id || 0);
+    })
     .map((p, idx) => {
-      const dt = new Date(p.created_at);
+      const dt = p.created_at ? new Date(p.created_at) : null;
+      const validDt = dt && !Number.isNaN(dt.getTime()) ? dt : null;
       return {
         installmentNo: idx + 1,
-        month: `${MONTH_NAMES[dt.getMonth()]} ${dt.getFullYear()}`,
-        dueDate: String(p.created_at).slice(0, 10),
+        month: validDt ? `${MONTH_NAMES[validDt.getMonth()]} ${validDt.getFullYear()}` : "—",
+        dueDate: p.created_at ? String(p.created_at).slice(0, 10) : "—",
         interestDue: p.interest_paid,
         principalPaid: p.principal_paid,
         totalPaid: p.total_paid,
@@ -84,7 +89,10 @@ function buildBackendSchedule(gl: BackendGoldLoan, mapped: GoldLoanRecord): Inst
             installmentNo: paidRows.length + i + 1,
             month: info.monthLabel,
             dueDate: info.iso,
-            interestDue: mapped.monthlyInterestDue,
+            interestDue:
+              i === 0
+                ? mapped.monthlyInterestDue
+                : gl.single_month_interest ?? mapped.monthlyInterestDue,
             principalPaid: 0,
             totalPaid: 0,
             status: i === 0 ? "Due" : "Upcoming",
@@ -99,6 +107,8 @@ export default function GoldLoanDetailPage() {
   const { isBackendSession } = useAuth();
   const { addToast } = useToast();
   const [loan, setLoan] = useState<GoldLoanRecord | null>(null);
+  const [rawLoan, setRawLoan] = useState<BackendGoldLoan | null>(null);
+  const [minPrincipalConfig, setMinPrincipalConfig] = useState<number>(500);
   const [isLoadingLoan, setIsLoadingLoan] = useState(true);
   const [isReviewing, setIsReviewing] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
@@ -124,15 +134,23 @@ export default function GoldLoanDetailPage() {
     }
     let cancelled = false;
     setIsLoadingLoan(true);
-    tarkaApi
-      .getGoldLoanById(params.id)
-      .then((gl) => {
+    Promise.all([
+      tarkaApi.getGoldLoanById(params.id),
+      tarkaApi.getGoldLoanConfig().catch(() => null),
+    ])
+      .then(([gl, cfg]) => {
         if (cancelled) return;
-        const mapped = mapBackendGoldLoan(gl);
+        const minPrincipal = Number(cfg?.min_principal_payment || 500);
+        setMinPrincipalConfig(minPrincipal);
+        const mapped = {
+          ...mapBackendGoldLoan(gl),
+          minPrincipalRule: minPrincipal,
+        };
+        setRawLoan(gl);
         setLoan(mapped);
         setOutstandingPrincipal(mapped.outstandingPrincipal);
         setSchedule(buildBackendSchedule(gl, mapped));
-        setPrincipalInput(String(mapped.minPrincipalRule || 500));
+        setPrincipalInput(String(minPrincipal));
       })
       .catch((err) => {
         if (!cancelled) {
@@ -160,12 +178,16 @@ export default function GoldLoanDetailPage() {
         status === "active" ? "Approved from Tarka Dashboard" : "Rejected from Tarka Dashboard"
       );
       const mapped = mapBackendGoldLoan(updated);
+      setRawLoan(updated);
       setLoan(mapped);
       setOutstandingPrincipal(mapped.outstandingPrincipal);
       setSchedule(buildBackendSchedule(updated, mapped));
       addToast({
         type: status === "active" ? "success" : "info",
-        message: status === "active" ? "Gold loan approved & activated" : "Gold loan rejected",
+        message:
+          status === "active"
+            ? "Gold loan approved & queued for Disbursement"
+            : "Gold loan rejected",
       });
     } catch (err) {
       addToast({
@@ -187,11 +209,46 @@ export default function GoldLoanDetailPage() {
   const repaidPercent =
     sanctionedAmount > 0 ? Math.min(100, Math.round((principalRepaid / sanctionedAmount) * 100)) : 0;
 
-  const openCollectModal = (row: InstallmentRow) => {
+  const openCollectModal = async (row: InstallmentRow) => {
+    const initialMode = row.interestDue > 0 ? "only_interest" : "interest_plus_principal";
     setSelectedRow(row);
-    setPaymentMode("only_interest");
-    setPrincipalInput(String(loan?.minPrincipalRule || 500));
+    setPaymentMode(initialMode);
+    setPrincipalInput(String(Math.min(loan?.minPrincipalRule || 500, outstandingPrincipal || 500)));
     setCollectionMethod("Cash");
+    if (isBackendSession) {
+      try {
+        const summary = await tarkaApi.getGoldLoanPaySummary(params.id);
+        const liveInterest = Number(summary.interest_due ?? row.interestDue);
+        setSelectedRow((prev) =>
+          prev
+            ? {
+                ...prev,
+                interestDue: liveInterest,
+              }
+            : prev
+        );
+        setPaymentMode(liveInterest > 0 ? "only_interest" : "interest_plus_principal");
+        setPrincipalInput(
+          String(
+            Math.min(
+              Number(summary.min_principal_payment || loan?.minPrincipalRule || 500),
+              Number(summary.outstanding_principal || outstandingPrincipal || 500)
+            )
+          )
+        );
+        setLoan((prev) =>
+          prev
+            ? {
+                ...prev,
+                minPrincipalRule: Number(summary.min_principal_payment || prev.minPrincipalRule),
+                disbursementStatus: summary.disbursement_status,
+              }
+            : prev
+        );
+      } catch {
+        // Keep existing schedule values if summary call fails
+      }
+    }
   };
 
   const handleRecordEmi = async (e: React.FormEvent) => {
@@ -242,6 +299,7 @@ export default function GoldLoanDetailPage() {
           payment_details: buildPaymentDetailsPayload(collectionMethod, paymentDetails),
         });
         const mapped = mapBackendGoldLoan(res.loan);
+        setRawLoan(res.loan);
         setLoan(mapped);
         setOutstandingPrincipal(mapped.outstandingPrincipal);
         setSchedule(buildBackendSchedule(res.loan, mapped));
@@ -366,6 +424,16 @@ export default function GoldLoanDetailPage() {
           );
         }
         if (row.status === "Due" || row.status === "Overdue") {
+          if (loan?.status === "Active" && loan?.disbursementStatus !== "disbursed") {
+            return (
+              <Link
+                href="/disbursements"
+                className="text-xs font-bold text-amber-700 hover:underline"
+              >
+                Disburse First →
+              </Link>
+            );
+          }
           return (
             <Button
               size="sm"
@@ -431,7 +499,7 @@ export default function GoldLoanDetailPage() {
     {
       label: "Next Payment Due",
       value: nextDueRow ? formatDateIN(nextDueRow.dueDate) : "All Paid",
-      sub: `${paidCount} of ${schedule.length} EMIs collected`,
+      sub: `${paidCount} repayment${paidCount === 1 ? "" : "s"} recorded`,
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
       icon: <Calendar className="h-4 w-4" />,
@@ -467,6 +535,15 @@ export default function GoldLoanDetailPage() {
               >
                 {outstandingPrincipal === 0 ? "Closed" : loan.status}
               </Badge>
+              {loan.status === "Active" && loan.disbursementStatus && (
+                <Badge
+                  variant={loan.disbursementStatus === "disbursed" ? "success" : "warning"}
+                >
+                  {loan.disbursementStatus === "disbursed"
+                    ? "Disbursed"
+                    : "Pending Disbursement"}
+                </Badge>
+              )}
             </div>
             <p className="text-sm text-blue-100">
               {loan.memberName} ({loan.memberId}) • {loan.phone}
@@ -496,6 +573,17 @@ export default function GoldLoanDetailPage() {
                 </Button>
               </>
             )}
+            {loan.status === "Active" && loan.disbursementStatus !== "disbursed" && (
+              <Link href="/disbursements">
+                <Button
+                  size="sm"
+                  className="bg-amber-400 text-amber-950 hover:bg-amber-300 font-bold shadow-sm"
+                  icon={<Banknote className="h-4 w-4" />}
+                >
+                  Proceed to Disbursements →
+                </Button>
+              </Link>
+            )}
             <Link href="/gold-loans">
               <Button
                 className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
@@ -504,13 +592,13 @@ export default function GoldLoanDetailPage() {
                 Back to Gold Loans
               </Button>
             </Link>
-            {nextDueRow && (
+            {nextDueRow && loan.disbursementStatus === "disbursed" && outstandingPrincipal > 0 && (
               <Button
                 className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
                 icon={<Banknote className="h-4 w-4" />}
                 onClick={() => openCollectModal(nextDueRow)}
               >
-                Collect {nextDueRow.month}
+                Collect Payment
               </Button>
             )}
           </div>
@@ -584,43 +672,165 @@ export default function GoldLoanDetailPage() {
             </Card>
 
             <Card className="rounded-2xl bg-linear-to-b from-amber-50/70 to-white border-amber-200/80 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-900">
-                <ShieldCheck className="h-4 w-4 text-amber-700" />
-                <span>Repayment Policy</span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-900">
+                  <ShieldCheck className="h-4 w-4 text-amber-700" />
+                  <span>Repayment Policy</span>
+                </div>
+                {rawLoan?.is_overdue && <Badge variant="error">Overdue Rate Active</Badge>}
               </div>
               <ul className="space-y-1.5 text-xs text-neutral-700">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                  <span>Monthly interest payment mandatory ({monthlyRatePercent}% per month)</span>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>
+                    Base interest: <span className="font-bold">{Number(rawLoan?.base_monthly_rate ?? monthlyRatePercent)}%/month</span> ({loan.interestRatePA}% P.A.) on remaining principal
+                  </span>
                 </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                  <span>Minimum principal part-payment: {formatINR(loan.minPrincipalRule)}</span>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>
+                    Overdue rate: <span className="font-bold">{Number(rawLoan?.overdue_monthly_rate ?? 2.5)}%/month</span> if unpaid for{" "}
+                    <span className="font-bold">{Number(rawLoan?.overdue_days_threshold ?? 180)}+ days</span>
+                  </span>
                 </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                  <span>Paying principal lowers next month&apos;s interest automatically</span>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>
+                    Minimum principal part-payment:{" "}
+                    <span className="font-bold">
+                      {formatINR(Math.min(minPrincipalConfig, outstandingPrincipal || minPrincipalConfig))}
+                    </span>
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>
+                    Next cycle interest on {formatINR(outstandingPrincipal)}:{" "}
+                    <span className="font-bold text-primary-700">
+                      {formatINR(rawLoan?.single_month_interest ?? currentMonthlyInterest)}
+                    </span>
+                  </span>
                 </li>
               </ul>
             </Card>
           </div>
 
           <Card className="lg:col-span-2 rounded-2xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border-light">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border-light">
               <div>
                 <h2 className="text-base font-bold text-neutral-900">
-                  Full EMI Schedule ({schedule.length} Months)
+                  Billing Cycle &amp; Repayment History
                 </h2>
                 <p className="text-xs text-neutral-500 mt-0.5">
-                  Collect monthly interest or interest + principal using the action button on each due month
+                  Flexible interest + principal part-payments (no fixed 12-month EMI)
                 </p>
               </div>
-              <Badge variant="info">
-                {paidCount}/{schedule.length} Paid
-              </Badge>
+              <div className="flex items-center gap-2">
+                <Badge variant="info">{paidCount} Receipt{paidCount === 1 ? "" : "s"}</Badge>
+                {nextDueRow && loan.disbursementStatus === "disbursed" && outstandingPrincipal > 0 && (
+                  <Button
+                    size="sm"
+                    icon={<Banknote className="h-3.5 w-3.5" />}
+                    onClick={() => openCollectModal(nextDueRow)}
+                  >
+                    Collect Payment
+                  </Button>
+                )}
+              </div>
             </div>
 
-            <Table data={schedule} columns={columns} />
+            {loan.status === "Active" && outstandingPrincipal > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5 text-xs">
+                <div>
+                  <p className="text-neutral-500 font-medium">Current Cycle Interest Due</p>
+                  <p className="text-sm font-extrabold text-neutral-900 mt-0.5">
+                    {loan.monthlyInterestDue > 0
+                      ? formatINR(loan.monthlyInterestDue)
+                      : "₹0 (Cycle Paid)"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-neutral-500 font-medium">Next Cycle Interest ({monthlyRatePercent}%/mo)</p>
+                  <p className="text-sm font-extrabold text-primary-700 mt-0.5">
+                    {formatINR(rawLoan?.single_month_interest ?? currentMonthlyInterest)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-neutral-500 font-medium">
+                    {rawLoan?.interest_paid_until ? "Interest Paid Until" : "Next Due Date"}
+                  </p>
+                  <p className="text-sm font-extrabold text-neutral-900 mt-0.5">
+                    {rawLoan?.interest_paid_until
+                      ? formatDateIN(String(rawLoan.interest_paid_until).slice(0, 10))
+                      : formatDateIN(loan.nextDueDate)}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <Table
+              data={(rawLoan?.payments || [])
+                .slice()
+                .sort((a, b) => {
+                  const tDiff =
+                    new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+                  return tDiff !== 0 ? tDiff : Number(b.id || 0) - Number(a.id || 0);
+                })}
+              emptyMessage="No repayments recorded yet"
+              columns={[
+                {
+                  key: "receipt_id",
+                  header: "Receipt ID",
+                  render: (v) => (
+                    <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>
+                  ),
+                },
+                {
+                  key: "created_at",
+                  header: "Payment Date",
+                  render: (v) => (
+                    <span className="text-xs font-medium text-neutral-700">
+                      {v ? formatDateIN(String(v).slice(0, 10)) : "—"}
+                    </span>
+                  ),
+                },
+                {
+                  key: "interest_paid",
+                  header: "Interest Paid",
+                  render: (v) => (
+                    <span className="font-semibold text-amber-700">{formatINR(Number(v))}</span>
+                  ),
+                },
+                {
+                  key: "principal_paid",
+                  header: "Principal Paid",
+                  render: (v) => (
+                    <span className="font-semibold text-emerald-700">{formatINR(Number(v))}</span>
+                  ),
+                },
+                {
+                  key: "total_paid",
+                  header: "Total Collected",
+                  render: (v) => (
+                    <span className="font-extrabold text-neutral-900">{formatINR(Number(v))}</span>
+                  ),
+                },
+                {
+                  key: "remaining_principal",
+                  header: "Remaining Bal.",
+                  render: (v) => (
+                    <span className="font-mono text-xs font-semibold text-neutral-700">
+                      {formatINR(Number(v))}
+                    </span>
+                  ),
+                },
+                {
+                  key: "payment_mode",
+                  header: "Mode",
+                  render: (v) => <Badge variant="neutral">{String(v)}</Badge>,
+                },
+              ]}
+            />
           </Card>
         </div>
 
@@ -628,7 +838,7 @@ export default function GoldLoanDetailPage() {
         <Modal
           isOpen={!!selectedRow}
           onClose={() => setSelectedRow(null)}
-          title={selectedRow ? `Collect EMI — ${selectedRow.month}` : "Collect EMI"}
+          title="Collect Gold Loan Payment"
           subtitle={`${loan.loanNo} • ${loan.memberName} (${loan.memberId})`}
           icon={<Banknote className="h-5 w-5" />}
           size="lg"
@@ -666,48 +876,56 @@ export default function GoldLoanDetailPage() {
             <form id="gold-emi-form" onSubmit={handleRecordEmi} className="space-y-4">
               <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-neutral-800 space-y-1">
                 <p>
-                  <span className="font-bold">Due Month:</span> {selectedRow.month} (Due{" "}
-                  {formatDateIN(selectedRow.dueDate)})
+                  <span className="font-bold">Current Cycle Interest Due:</span>{" "}
+                  {selectedRow.interestDue > 0
+                    ? `${formatINR(selectedRow.interestDue)} (${monthlyRatePercent}% / month)`
+                    : "₹0 (Current cycle interest already paid)"}
                 </p>
                 <p>
-                  <span className="font-bold">Monthly Mandatory Interest:</span>{" "}
-                  {formatINR(selectedRow.interestDue)} ({monthlyRatePercent}% / month)
+                  <span className="font-bold">Outstanding Principal:</span>{" "}
+                  {formatINR(outstandingPrincipal)}
                 </p>
               </div>
 
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-neutral-700">Select Payment Type</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMode("only_interest")}
-                    className={`p-3.5 rounded-xl border text-left cursor-pointer transition-colors ${
-                      paymentMode === "only_interest"
-                        ? "bg-blue-50 border-primary-500 text-primary-900"
-                        : "bg-white border-border text-neutral-700 hover:bg-neutral-50"
-                    }`}
-                  >
-                    <p className="text-sm font-bold">1. Only Interest</p>
-                    <p className="text-xs text-neutral-500 mt-0.5">
-                      Pay {formatINR(selectedRow.interestDue)} interest
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMode("interest_plus_principal")}
-                    className={`p-3.5 rounded-xl border text-left cursor-pointer transition-colors ${
-                      paymentMode === "interest_plus_principal"
-                        ? "bg-blue-50 border-primary-500 text-primary-900"
-                        : "bg-white border-border text-neutral-700 hover:bg-neutral-50"
-                    }`}
-                  >
-                    <p className="text-sm font-bold">2. Interest + Principal</p>
-                    <p className="text-xs text-neutral-500 mt-0.5">
-                      Principal min {formatINR(loan.minPrincipalRule)}
-                    </p>
-                  </button>
+              {selectedRow.interestDue > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-neutral-700">Select Payment Type</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMode("only_interest")}
+                      className={`p-3.5 rounded-xl border text-left cursor-pointer transition-colors ${
+                        paymentMode === "only_interest"
+                          ? "bg-blue-50 border-primary-500 text-primary-900"
+                          : "bg-white border-border text-neutral-700 hover:bg-neutral-50"
+                      }`}
+                    >
+                      <p className="text-sm font-bold">1. Only Interest</p>
+                      <p className="text-xs text-neutral-500 mt-0.5">
+                        Pay {formatINR(selectedRow.interestDue)} interest
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMode("interest_plus_principal")}
+                      className={`p-3.5 rounded-xl border text-left cursor-pointer transition-colors ${
+                        paymentMode === "interest_plus_principal"
+                          ? "bg-blue-50 border-primary-500 text-primary-900"
+                          : "bg-white border-border text-neutral-700 hover:bg-neutral-50"
+                      }`}
+                    >
+                      <p className="text-sm font-bold">2. Interest + Principal</p>
+                      <p className="text-xs text-neutral-500 mt-0.5">
+                        Principal min {formatINR(Math.min(loan.minPrincipalRule, outstandingPrincipal))}
+                      </p>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-semibold text-emerald-900">
+                  Current cycle interest is already paid. Any payment recorded now will directly reduce your Principal balance (min {formatINR(Math.min(loan.minPrincipalRule, outstandingPrincipal))}).
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {paymentMode === "interest_plus_principal" && (

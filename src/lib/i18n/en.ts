@@ -63,7 +63,7 @@ export const en = {
     goldLoanBook: "Gold Loan Book",
     shareCapital: "Share Capital",
     vsLastMonth: "vs last month",
-    portfolioGrowth: "Portfolio Growth (₹ in Lakhs)",
+    portfolioGrowth: "Portfolio Growth (₹)",
     portfolioGrowthSub: "Monthly growth across Fixed Deposits, Gold Loans & Share Capital",
     portfolioMix: "Portfolio Mix",
     viewDetails: "View Details",

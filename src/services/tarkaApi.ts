@@ -208,8 +208,15 @@ export interface BackendGoldLoan {
   overdue_days_threshold: number;
   processing_fee: number;
   monthly_interest_due: number;
+  single_month_interest?: number;
+  interest_paid_until?: string | null;
+  next_due_date?: string | null;
+  is_overdue?: boolean;
+  days_since_last_payment?: number;
   branch: string | null;
   status: "pending" | "active" | "rejected" | "closed";
+  disbursement_status?: "pending_disbursement" | "assigned_to_cashier" | "disbursed" | null;
+  disbursed_at?: string | null;
   review_remarks?: string | null;
   created_at: string;
   last_payment_date: string | null;
@@ -220,6 +227,41 @@ export interface BackendGoldLoan {
     full_name: string | null;
     mobile: string;
   };
+}
+
+export interface BackendGoldLoanQuote {
+  purity: "24K" | "22K" | "20K" | "18K";
+  weight_grams: number;
+  rate_per_gram: number;
+  market_value: number;
+  max_ltv_ratio: number;
+  max_eligible_amount: number;
+  requested_amount: number;
+  processing_fee: number;
+  net_disbursement_amount: number;
+  base_monthly_rate: number;
+  overdue_monthly_rate: number;
+  overdue_days_threshold: number;
+  min_principal_payment: number;
+  estimated_monthly_interest: number;
+}
+
+export interface BackendGoldLoanPaySummary {
+  loan_id: number;
+  loan_number: string;
+  status: string;
+  disbursement_status: "pending_disbursement" | "assigned_to_cashier" | "disbursed" | null;
+  disbursed_at: string | null;
+  outstanding_principal: number;
+  base_monthly_rate: number;
+  overdue_monthly_rate: number;
+  overdue_days_threshold: number;
+  interest_due: number;
+  applied_monthly_rate: number;
+  is_overdue: boolean;
+  min_principal_payment: number;
+  max_payable: number;
+  next_due_date?: string | null;
 }
 
 export interface BackendEmployee {
@@ -318,6 +360,9 @@ export interface BackendPortfolioPoint {
   fdLakhs: number;
   goldLoanLakhs: number;
   sharesLakhs: number;
+  fdAmount?: number;
+  goldLoanAmount?: number;
+  sharesAmount?: number;
 }
 
 export interface BackendAnalyticsOverview {
@@ -701,6 +746,9 @@ export function mapBackendGoldLoan(g: BackendGoldLoan): GoldLoanRecord {
     minPrincipalRule: 500,
     nextDueDate: baseDate.toISOString().slice(0, 10),
     status: statusMap[g.status] || "Pending Review",
+    disbursementStatus: g.disbursement_status || null,
+    disbursedAt: g.disbursed_at || null,
+    reviewRemarks: g.review_remarks || null,
   };
 }
 
@@ -877,11 +925,36 @@ export const tarkaApi = {
 
   // Gold Loans & Config
   getGoldLoanConfig: () => apiRequest<BackendGoldLoanConfig>("/director/gold-loan-config"),
-  updateGoldLoanConfig: (body: { base_weight_grams: number; base_price: number }) =>
+  updateGoldLoanConfig: (body: {
+    base_weight_grams: number;
+    base_price: number;
+    base_monthly_rate?: number;
+    overdue_monthly_rate?: number;
+    overdue_days_threshold?: number;
+    min_principal_payment?: number;
+  }) =>
     apiRequest<BackendGoldLoanConfig>("/director/gold-loan-config", {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  getGoldLoanQuote: (params: {
+    purity: "24K" | "22K" | "20K" | "18K";
+    weight_grams: number;
+    requested_amount?: number;
+  }) => {
+    const sp = new URLSearchParams({
+      purity: params.purity,
+      weight_grams: String(params.weight_grams),
+    });
+    if (params.requested_amount !== undefined) {
+      sp.set("requested_amount", String(params.requested_amount));
+    }
+    return apiRequest<BackendGoldLoanQuote>(`/director/gold-loans/quote?${sp.toString()}`);
+  },
+  getGoldLoanPaySummary: (id: string) =>
+    apiRequest<BackendGoldLoanPaySummary>(
+      `/director/gold-loans/${encodeURIComponent(id)}/pay-summary`
+    ),
   getGoldLoans: () => apiRequest<BackendGoldLoan[]>("/director/gold-loans"),
   applyGoldLoan: (body: {
     member_id: string | number;
