@@ -7,6 +7,7 @@ import { ArrowLeft, Calendar, CheckCircle2, Landmark, Pencil, Percent, Power, Sh
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Badge, Breadcrumbs, Button, Card, Input, Modal, Select, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { mapBackendFdProduct, tarkaApi } from "@/services/tarkaApi";
 import { formatINR } from "@/lib/utils";
 import type { FdProductRecord } from "@/types";
@@ -14,6 +15,7 @@ import type { FdProductRecord } from "@/types";
 export default function FdProductDetailPage() {
   const params = useParams<{ id: string }>();
   const { isBackendSession, can } = useAuth();
+  const { t } = useLanguage();
   const { addToast } = useToast();
   const [products, setProducts] = useState<FdProductRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -197,9 +199,9 @@ export default function FdProductDetailPage() {
           <div className="space-y-1.5">
             <Breadcrumbs
               items={[
-                { label: "Dashboard", href: "/dashboard" },
-                { label: "Fixed Deposits (FD)", href: "/deposits" },
-                { label: "FD Products", href: "/deposits/products" },
+                { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                { label: t("deposits.title", "Fixed Deposits (FD)"), href: "/deposits" },
+                { label: t("depositProducts.breadcrumb", "FD Products"), href: "/deposits/products" },
                 { label: product.code },
               ]}
             />
@@ -285,7 +287,7 @@ export default function FdProductDetailPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <Card className="lg:col-span-2 rounded-2xl space-y-4">
-            <h2 className="text-base font-bold text-neutral-900">FD Product Specifications &amp; Penalty Policy</h2>
+            <h2 className="text-base font-bold text-neutral-900">{t("depositProducts.specsTitle", "FD Product Specifications & Penalty Policy")}</h2>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div className="p-3.5 rounded-xl bg-neutral-50 border border-border-light">
                 <dt className="text-xs text-neutral-500">Product Name</dt>
@@ -331,7 +333,7 @@ export default function FdProductDetailPage() {
           <Card className="rounded-2xl space-y-4 flex flex-col justify-between bg-linear-to-b from-blue-50/50 to-white border-blue-200/80">
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-neutral-900">Scheme Availability</h2>
+                <h2 className="text-base font-bold text-neutral-900">{t("depositProducts.availabilityTitle", "Scheme Availability")}</h2>
                 <Badge dot variant={product.status === "Active" ? "success" : "neutral"}>
                   {product.status}
                 </Badge>

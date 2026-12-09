@@ -73,7 +73,10 @@ export default function CustomerDetailPage() {
     email: "",
     branch: "",
     address: "",
+    referenceMemberNumber: "",
+    referencePersonName: "",
   });
+  const [isLookingUpRef, setIsLookingUpRef] = useState(false);
 
   // Upload KYC Documents modal state
   const [isDocsOpen, setIsDocsOpen] = useState(false);
@@ -361,6 +364,8 @@ export default function CustomerDetailPage() {
       email: customer.email === "—" ? "" : customer.email,
       branch: customer.branch || "Tarka Main Office",
       address: customer.address === "—" ? "" : customer.address,
+      referenceMemberNumber: customer.referenceMemberNumber || "",
+      referencePersonName: customer.referencePersonName || "",
     });
     setIsEditOpen(true);
   };
@@ -387,6 +392,8 @@ export default function CustomerDetailPage() {
         email: editForm.email.trim() || null,
         branch: editForm.branch.trim() || "Tarka Main Office",
         address: editForm.address.trim() || null,
+        reference_member_number: editForm.referenceMemberNumber.trim() || null,
+        reference_person_name: editForm.referencePersonName.trim() || null,
       });
       setBackendMember(updated);
       setCustomer(mapMemberToCustomer(updated));
@@ -598,6 +605,30 @@ export default function CustomerDetailPage() {
                         <div className="flex justify-between gap-2">
                           <dt className="text-neutral-500">Office</dt>
                           <dd className="font-semibold">{customer.branch}</dd>
+                        </div>
+                        <div className="pt-2 border-t border-border-light space-y-1">
+                          <dt className="text-neutral-500 text-xs">Reference / Introducer</dt>
+                          {customer.referencePersonName || customer.referenceMemberNumber ? (
+                            <dd className="text-xs font-semibold text-neutral-900">
+                              {customer.referenceMemberId ? (
+                                <Link
+                                  href={`/customers/${customer.referenceMemberId}`}
+                                  className="text-primary-700 hover:underline font-bold"
+                                >
+                                  {customer.referencePersonName || customer.referenceMemberNumber}
+                                </Link>
+                              ) : (
+                                <span>{customer.referencePersonName || "—"}</span>
+                              )}
+                              {customer.referenceMemberNumber && (
+                                <span className="ml-1.5 font-mono text-neutral-500">
+                                  ({customer.referenceMemberNumber})
+                                </span>
+                              )}
+                            </dd>
+                          ) : (
+                            <dd className="text-xs text-neutral-400">—</dd>
+                          )}
                         </div>
                         <div className="pt-2 border-t border-border-light">
                           <dt className="text-neutral-500 text-xs">Address</dt>
@@ -863,6 +894,54 @@ export default function CustomerDetailPage() {
                 onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
                 placeholder="Complete residential address"
                 className="w-full rounded-xl border border-border bg-white p-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end pt-2 border-t border-border-light">
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <Input
+                    label="Reference Member ID / Mobile"
+                    value={editForm.referenceMemberNumber}
+                    onChange={(e) => setEditForm({ ...editForm, referenceMemberNumber: e.target.value })}
+                    placeholder="e.g. 1000001"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isLookingUpRef || editForm.referenceMemberNumber.trim().length < 3}
+                  onClick={async () => {
+                    setIsLookingUpRef(true);
+                    try {
+                      const res = await tarkaApi.lookupReferenceMember(
+                        editForm.referenceMemberNumber.trim(),
+                        customer.id
+                      );
+                      if (res.found && res.reference_person_name) {
+                        setEditForm((prev) => ({
+                          ...prev,
+                          referenceMemberNumber: res.reference_member_number || prev.referenceMemberNumber,
+                          referencePersonName: res.reference_person_name || prev.referencePersonName,
+                        }));
+                        addToast({ type: "success", message: `Found member: ${res.reference_person_name}` });
+                      } else {
+                        addToast({ type: "info", message: "No matching active member found." });
+                      }
+                    } catch (err) {
+                      addToast({ type: "error", message: err instanceof Error ? err.message : "Lookup failed" });
+                    } finally {
+                      setIsLookingUpRef(false);
+                    }
+                  }}
+                >
+                  {isLookingUpRef ? "..." : "Lookup"}
+                </Button>
+              </div>
+              <Input
+                label="Reference Person Name"
+                value={editForm.referencePersonName}
+                onChange={(e) => setEditForm({ ...editForm, referencePersonName: e.target.value })}
+                placeholder="Introducer full name"
               />
             </div>
           </form>

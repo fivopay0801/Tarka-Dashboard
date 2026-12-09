@@ -353,11 +353,11 @@ export default function ReportDetailPage() {
             </div>
           </div>
 
-          {reportType === "kyc" && <Table data={filteredCustomers} columns={kycColumns} />}
-          {reportType === "shares" && <Table data={filteredShares} columns={shareColumns} />}
-          {reportType === "fd" && <Table data={filteredFds} columns={fdColumns} />}
-          {reportType === "gold" && <Table data={filteredGold} columns={goldColumns} />}
-          {reportType === "ledger" && <Table data={filteredLedger} columns={ledgerColumns} />}
+          {reportType === "kyc" && <Table data={filteredCustomers} columns={kycColumns} pageSize={10} />}
+          {reportType === "shares" && <Table data={filteredShares} columns={shareColumns} pageSize={10} />}
+          {reportType === "fd" && <Table data={filteredFds} columns={fdColumns} pageSize={10} />}
+          {reportType === "gold" && <Table data={filteredGold} columns={goldColumns} pageSize={10} />}
+          {reportType === "ledger" && <Table data={filteredLedger} columns={ledgerColumns} pageSize={10} />}
         </Card>
       </div>
     </DashboardLayout>

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Inbox } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Inbox } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface TableColumn<T> {
@@ -18,6 +18,8 @@ export interface TableProps<T extends object> {
   emptyMessage?: string;
   onRowClick?: (row: T, index: number) => void;
   className?: string;
+  pageSize?: number;
+  pageSizeOptions?: number[];
 }
 
 export function Table<T extends object>({
@@ -26,8 +28,16 @@ export function Table<T extends object>({
   emptyMessage = "No records found",
   onRowClick,
   className,
+  pageSize,
+  pageSizeOptions = [10, 25, 50, 100],
 }: TableProps<T>) {
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: "asc" | "desc" } | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(pageSize || 10);
+
+  useEffect(() => {
+    if (pageSize) setRowsPerPage(pageSize);
+  }, [pageSize]);
 
   const handleSort = (key: string) => {
     setSortConfig((prev) => {
@@ -48,6 +58,25 @@ export function Table<T extends object>({
       return sortConfig.direction === "asc" ? cmp : -cmp;
     });
   }, [data, sortConfig]);
+
+  const isPaginated = Boolean(pageSize && pageSize > 0);
+  const totalPages = isPaginated ? Math.max(1, Math.ceil(sortedData.length / rowsPerPage)) : 1;
+  const safePage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(1);
+    }
+  }, [currentPage, totalPages]);
+
+  const displayedData = useMemo(() => {
+    if (!isPaginated) return sortedData;
+    const start = (safePage - 1) * rowsPerPage;
+    return sortedData.slice(start, start + rowsPerPage);
+  }, [isPaginated, sortedData, safePage, rowsPerPage]);
+
+  const startIdx = isPaginated && sortedData.length > 0 ? (safePage - 1) * rowsPerPage + 1 : 0;
+  const endIdx = isPaginated ? Math.min(safePage * rowsPerPage, sortedData.length) : sortedData.length;
 
   if (!data.length) {
     return (
@@ -98,7 +127,7 @@ export function Table<T extends object>({
             </tr>
           </thead>
           <tbody className="divide-y divide-border-light">
-            {sortedData.map((row, rowIndex) => (
+            {displayedData.map((row, rowIndex) => (
               <tr
                 key={rowIndex}
                 onClick={(e) => {
@@ -125,6 +154,58 @@ export function Table<T extends object>({
           </tbody>
         </table>
       </div>
+
+      {isPaginated && sortedData.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border-light px-4 py-3 bg-neutral-50/60 text-xs text-neutral-600">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              Showing <strong className="text-neutral-900">{startIdx}–{endIdx}</strong> of{" "}
+              <strong className="text-neutral-900">{sortedData.length}</strong>
+            </span>
+            <label className="inline-flex items-center gap-1.5">
+              <span>Rows:</span>
+              <select
+                value={rowsPerPage}
+                onChange={(e) => {
+                  setRowsPerPage(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                className="h-7 rounded-lg border border-border bg-white px-2 text-xs font-semibold text-neutral-800 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+              >
+                {pageSizeOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2.5 py-1.5 font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Prev
+            </button>
+            <span className="px-2 font-semibold text-neutral-800">
+              Page {safePage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2.5 py-1.5 font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+            >
+              Next
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

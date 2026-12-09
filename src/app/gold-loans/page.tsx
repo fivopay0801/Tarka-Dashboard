@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Coins, Eye, Pencil, Plus, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Coins, Eye, Pencil, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
@@ -300,6 +300,14 @@ export default function GoldLoansPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
+            <Link href="/gold-loans/npa">
+              <Button
+                className="bg-rose-600 text-white hover:bg-rose-700 font-bold shadow-sm border border-rose-400/40"
+                icon={<ShieldAlert className="h-4 w-4" />}
+              >
+                {t("goldLoans.npaNotices", "NPA & Notices")}
+              </Button>
+            </Link>
             <Link href="/gold-loans/apply">
               <Button
                 className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"

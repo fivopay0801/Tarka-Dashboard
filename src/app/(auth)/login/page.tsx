@@ -79,13 +79,16 @@ export default function LoginPage() {
           <div className="space-y-3 max-w-xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/15 border border-white/20 px-3.5 py-1 text-xs font-semibold backdrop-blur-xs">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
-              <span>Tarka Urban Co-op Credit Society Ltd.</span>
+              <span>{t("login.societyBadge", "Tarka Urban Co-op Credit Society Ltd.")}</span>
             </div>
             <h1 className="text-3xl xl:text-4xl font-extrabold tracking-tight leading-tight">
-              Society Banking &amp; Member Operations Portal
+              {t("login.portalTitle", "Society Banking & Member Operations Portal")}
             </h1>
             <p className="text-sm xl:text-base text-blue-100/90 leading-relaxed">
-              Manage member onboarding, share allotments, fixed deposits, gold loans, account books, and official reports from one unified workspace.
+              {t(
+                "login.portalDesc",
+                "Manage member onboarding, share allotments, fixed deposits, gold loans, account books, and official reports from one unified workspace."
+              )}
             </p>
           </div>
         </div>
@@ -94,18 +97,18 @@ export default function LoginPage() {
           {[
             {
               icon: <Landmark className="h-5 w-5 text-blue-200" />,
-              title: "Shares & Fixed Deposits",
-              desc: "Automated FD scheme yields, member share certificates & PDF downloads.",
+              title: t("login.featureSharesTitle", "Shares & Fixed Deposits"),
+              desc: t("login.featureSharesDesc", "Automated FD scheme yields, member share certificates & PDF downloads."),
             },
             {
               icon: <Coins className="h-5 w-5 text-amber-300" />,
-              title: "Gold Loans & Live Rates",
-              desc: "Configurable LTV caps, P.A. interest tracking & monthly principal repayments.",
+              title: t("login.featureGoldTitle", "Gold Loans & Live Rates"),
+              desc: t("login.featureGoldDesc", "Configurable LTV caps, P.A. interest tracking & monthly principal repayments."),
             },
             {
               icon: <BookOpen className="h-5 w-5 text-emerald-300" />,
-              title: "Account Books & Branded Exports",
-              desc: "Category-wise ledgers with date filtering and watermarked PDF reports.",
+              title: t("login.featureLedgerTitle", "Account Books & Branded Exports"),
+              desc: t("login.featureLedgerDesc", "Category-wise ledgers with date filtering and watermarked PDF reports."),
             },
           ].map((feature) => (
             <div
@@ -124,8 +127,8 @@ export default function LoginPage() {
         </div>
 
         <div className="relative flex items-center justify-between text-xs text-blue-100/75 border-t border-white/15 pt-5">
-          <span>Tarka Main Office</span>
-          <span className="font-bold text-white">Trust is Power !</span>
+          <span>{t("login.mainOffice", "Tarka Main Office")}</span>
+          <span className="font-bold text-white">{t("login.motto", "Trust is Power !")}</span>
         </div>
       </div>
 
@@ -147,13 +150,13 @@ export default function LoginPage() {
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary-700">
                 <Shield className="h-4 w-4" />
-                <span>Staff Access</span>
+                <span>{t("login.staffAccess", "Staff Access")}</span>
               </div>
               <h2 className="text-2xl font-extrabold text-neutral-900">
                 {t("login.title", "Staff Sign In")}
               </h2>
               <p className="text-xs text-neutral-500 leading-relaxed">
-                Enter your email and password to access your Tarka Society workspace.
+                {t("login.subtitle", "Enter your email and password to access your Tarka Society workspace.")}
               </p>
             </div>
 
@@ -201,7 +204,9 @@ export default function LoginPage() {
                 className="h-11 bg-[#1D5BF2] hover:bg-primary-700 font-bold text-sm shadow-sm mt-2"
                 icon={isSigningIn ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
               >
-                {isSigningIn ? "Signing in to workspace..." : t("login.signIn", "Sign In to Dashboard")}
+                {isSigningIn
+                  ? t("login.signingIn", "Signing in to workspace...")
+                  : t("login.signIn", "Sign In to Dashboard")}
               </Button>
 
               {isDemoModeEnabled && (
@@ -218,7 +223,7 @@ export default function LoginPage() {
         </div>
 
         <p className="text-center text-xs text-neutral-400">
-          Tarka Urban Co-op Credit Society Ltd. • Secure Staff Portal
+          {t("login.footerNote", "Tarka Urban Co-op Credit Society Ltd. • Secure Staff Portal")}
         </p>
       </div>
     </div>

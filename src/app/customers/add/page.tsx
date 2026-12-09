@@ -6,6 +6,7 @@ import { CheckCircle2, FileText, FileUp, ShieldCheck, Trash2, UploadCloud, UserP
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Badge, Breadcrumbs, Button, Card, Input, Select, Stepper, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { tarkaApi } from "@/services/tarkaApi";
 
 const STEPS = [
@@ -43,6 +44,7 @@ function inferDocType(filename: string): KycDocType {
 export default function AddCustomerPage() {
   const router = useRouter();
   const { isBackendSession } = useAuth();
+  const { t } = useLanguage();
   const { addToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState(0);
@@ -62,7 +64,10 @@ export default function AddCustomerPage() {
     branch: "Tarka Main Office",
     nomineeName: "",
     nomineeRelation: "Spouse",
+    referenceMemberNumber: "",
+    referencePersonName: "",
   });
+  const [refLookupState, setRefLookupState] = useState<"idle" | "loading" | "found" | "not_found">("idle");
 
   useEffect(() => {
     uploadedFilesRef.current = uploadedFiles;
@@ -174,6 +179,12 @@ export default function AddCustomerPage() {
       if (form.email.trim()) fd.append("email", form.email.trim());
       if (form.address.trim()) fd.append("address", form.address.trim());
       fd.append("branch", form.branch);
+      if (form.referenceMemberNumber.trim()) {
+        fd.append("reference_member_number", form.referenceMemberNumber.trim());
+      }
+      if (form.referencePersonName.trim()) {
+        fd.append("reference_person_name", form.referencePersonName.trim());
+      }
 
       const aadharDoc = uploadedFiles.find((f) => f.docType === "Aadhaar");
       const panDoc = uploadedFiles.find((f) => f.docType === "PAN");
@@ -215,13 +226,13 @@ export default function AddCustomerPage() {
           <div className="space-y-1">
             <Breadcrumbs
               items={[
-                { label: "Dashboard", href: "/dashboard" },
-                { label: "Customers & KYC", href: "/customers" },
-                { label: "Onboard Member" },
+                { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                { label: t("customers.title", "Customers & KYC"), href: "/customers" },
+                { label: t("customerAdd.breadcrumb", "Add Member") },
               ]}
             />
-            <h1 className="text-2xl font-extrabold text-white">Member Onboarding & KYC</h1>
-            <p className="text-sm text-blue-100">Create a new Tarka Urban Co-op Credit Society member profile.</p>
+            <h1 className="text-2xl font-extrabold text-white">{t("customerAdd.title", "Member Onboarding & KYC")}</h1>
+            <p className="text-sm text-blue-100">{t("customerAdd.subtitle", "Register a new society member, upload KYC documents, and save to the member directory.")}</p>
           </div>
           <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-white/15 items-center justify-center">
             <UserPlus className="h-5 w-5 text-white" />
@@ -465,6 +476,66 @@ export default function AddCustomerPage() {
                       { label: "Parent", value: "Parent" },
                     ]}
                   />
+                </div>
+
+                <div className="pt-4 border-t border-border-light space-y-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-neutral-900">
+                      Reference Member / Introducer (Optional)
+                    </h3>
+                    <p className="text-xs text-neutral-500">
+                      Enter an existing Member ID (e.g. 1000001) or 10-digit Mobile to auto-fill introducer details.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                    <div className="flex items-end gap-2">
+                      <div className="flex-1">
+                        <Input
+                          label="Reference Member ID / Mobile"
+                          placeholder="e.g. 1000001 or 98XXXXXXXX"
+                          value={form.referenceMemberNumber}
+                          onChange={(e) => {
+                            setForm({ ...form, referenceMemberNumber: e.target.value });
+                            setRefLookupState("idle");
+                          }}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!isBackendSession || refLookupState === "loading" || form.referenceMemberNumber.trim().length < 3}
+                        onClick={async () => {
+                          setRefLookupState("loading");
+                          try {
+                            const res = await tarkaApi.lookupReferenceMember(form.referenceMemberNumber.trim());
+                            if (res.found && res.reference_person_name) {
+                              setForm((prev) => ({
+                                ...prev,
+                                referenceMemberNumber: res.reference_member_number || prev.referenceMemberNumber,
+                                referencePersonName: res.reference_person_name || prev.referencePersonName,
+                              }));
+                              setRefLookupState("found");
+                              addToast({ type: "success", message: `Found member: ${res.reference_person_name}` });
+                            } else {
+                              setRefLookupState("not_found");
+                              addToast({ type: "info", message: "No active member found — you can enter the introducer name manually." });
+                            }
+                          } catch (err) {
+                            setRefLookupState("not_found");
+                            addToast({ type: "error", message: err instanceof Error ? err.message : "Lookup failed" });
+                          }
+                        }}
+                      >
+                        {refLookupState === "loading" ? "Checking..." : "Lookup"}
+                      </Button>
+                    </div>
+                    <Input
+                      label="Reference Person Name"
+                      placeholder="Introducer full name"
+                      value={form.referencePersonName}
+                      onChange={(e) => setForm({ ...form, referencePersonName: e.target.value })}
+                    />
+                  </div>
                 </div>
               </div>
             )}

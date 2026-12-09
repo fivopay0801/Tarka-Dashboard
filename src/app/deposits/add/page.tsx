@@ -19,6 +19,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { mapBackendFdProduct, mapMemberToCustomer, tarkaApi } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type {
@@ -58,6 +59,7 @@ function computeMaturityPreview(
 export default function AddDepositPage() {
   const router = useRouter();
   const { isBackendSession } = useAuth();
+  const { t } = useLanguage();
   const { addToast } = useToast();
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [products, setProducts] = useState<FdProductRecord[]>([]);
@@ -247,14 +249,14 @@ export default function AddDepositPage() {
           <div className="space-y-1">
             <Breadcrumbs
               items={[
-                { label: "Dashboard", href: "/dashboard" },
-                { label: "Fixed Deposits (FD)", href: "/deposits" },
-                { label: "Book New FD" },
+                { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                { label: t("deposits.title", "Fixed Deposits (FD)"), href: "/deposits" },
+                { label: t("depositAdd.breadcrumb", "Book FD") },
               ]}
             />
-            <h1 className="text-2xl font-extrabold text-white">Book Fixed Deposit (FD)</h1>
+            <h1 className="text-2xl font-extrabold text-white">{t("depositAdd.title", "Book Fixed Deposit (FD)")}</h1>
             <p className="text-sm text-blue-100">
-              All rates, tenure, limits, and premature rules are automatically inherited from the selected FD product.
+              {t("depositAdd.subtitle", "Select a member and FD scheme, verify maturity payout, and collect deposit.")}
             </p>
           </div>
           <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-white/15 items-center justify-center">

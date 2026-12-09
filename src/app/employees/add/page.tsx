@@ -7,6 +7,7 @@ import { CheckCircle2, Eye, EyeOff, ShieldCheck, UserPlus } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Badge, Breadcrumbs, Button, Card, Input, Select, Stepper, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { RBAC_SCREEN_GROUPS } from "@/lib/rbac";
 import { mapFrontendRoleToBackend, tarkaApi } from "@/services/tarkaApi";
 
@@ -19,6 +20,7 @@ const STEPS = [
 export default function AddEmployeePage() {
   const router = useRouter();
   const { addToast } = useToast();
+  const { t } = useLanguage();
   const { roles, rolePermissions, isBackendSession } = useAuth();
   const [step, setStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -123,14 +125,14 @@ export default function AddEmployeePage() {
           <div className="space-y-1">
             <Breadcrumbs
               items={[
-                { label: "Dashboard", href: "/dashboard" },
-                { label: "Employees", href: "/employees" },
-                { label: "Add Employee" },
+                { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                { label: t("employees.title", "Employees"), href: "/employees" },
+                { label: t("employeeAdd.breadcrumb", "Add Employee") },
               ]}
             />
-            <h1 className="text-2xl font-extrabold text-white">Add Employee</h1>
+            <h1 className="text-2xl font-extrabold text-white">{t("employeeAdd.title", "Add Employee")}</h1>
             <p className="text-sm text-blue-100">
-              Onboard society staff and assign built-in or custom RBAC roles.
+              {t("employeeAdd.subtitle", "Onboard a new society staff member with branch assignment and role access.")}
             </p>
           </div>
           <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-white/15 items-center justify-center">

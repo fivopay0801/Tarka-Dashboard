@@ -57,6 +57,17 @@ export interface CustomerRecord {
   goldLoanCount: number;
   joinedAt: string;
   address: string;
+  referenceMemberNumber?: string | null;
+  referencePersonName?: string | null;
+  referenceMemberId?: number | null;
+}
+
+export interface ReferenceLookupResponse {
+  found: boolean;
+  reference_member_id: number | null;
+  reference_member_number: string | null;
+  reference_person_name: string | null;
+  member_id: string | null;
 }
 
 export interface SharePurchaseRecord {
@@ -313,4 +324,82 @@ export interface DividendPreviewResponse {
   total_allocated_amount: number;
   total_members: number;
   allocations: DividendAllocation[];
+}
+
+
+export type NpaRiskBucket = "current" | "watchlist" | "npa" | "critical";
+export type LoanNoticeType = "reminder" | "npa_demand" | "final_auction";
+
+export interface NpaGoldLoanItem {
+  id: number;
+  loan_number: string;
+  member_id: number;
+  member_code: string;
+  member_name: string;
+  member_phone: string;
+  member_email?: string | null;
+  branch_id?: string | null;
+  branch_name?: string | null;
+  gold_weight_grams: number;
+  gold_purity: string;
+  gold_item_description?: string | null;
+  sanctioned_amount: number;
+  outstanding_principal: number;
+  interest_due: number;
+  total_due: number;
+  effective_monthly_rate: number;
+  is_overdue_rate: boolean;
+  days_overdue: number;
+  months_due: number;
+  risk_bucket: NpaRiskBucket;
+  disbursed_at?: string | null;
+  last_payment_date?: string | null;
+  next_due_date?: string | null;
+  notice_count: number;
+  last_notice_at?: string | null;
+  last_notice_type?: LoanNoticeType | null;
+  last_notice_number?: string | null;
+}
+
+export interface NpaOverviewKpis {
+  total_npa_loans: number;
+  critical_loans_count: number;
+  watchlist_count: number;
+  active_disbursed_count: number;
+  total_npa_principal: number;
+  total_npa_interest: number;
+}
+
+export interface NpaOverviewResponse {
+  kpis: NpaOverviewKpis;
+  loans: NpaGoldLoanItem[];
+}
+
+export interface LoanNoticeRecord {
+  id: number;
+  notice_number: string;
+  gold_loan_id: number;
+  member_id: number;
+  notice_type: LoanNoticeType;
+  days_overdue_at_send: number;
+  outstanding_principal_at_send: number;
+  interest_due_at_send: number;
+  subject: string;
+  message: string;
+  channels: string[];
+  recipient_email?: string | null;
+  email_status: "sent" | "failed" | "skipped" | "pending";
+  email_error?: string | null;
+  sent_by_id?: number | null;
+  sent_by_role?: string | null;
+  sent_by_name?: string | null;
+  sent_at: string;
+}
+
+export interface SendLoanNoticeResponse {
+  notice: LoanNoticeRecord;
+  notices?: LoanNoticeRecord[];
+  email_sent: boolean;
+  email_error?: string | null;
+  notification_sent: boolean;
 }

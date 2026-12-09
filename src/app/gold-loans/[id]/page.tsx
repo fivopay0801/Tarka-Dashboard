@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Percent, ShieldCheck, Wallet, XCircle } from "lucide-react";
+import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Download, FileText, Percent, Send, ShieldCheck, Wallet, XCircle } from "lucide-react";
+import SendLoanNoticeModal, { type NoticeTargetLoan } from "@/components/loans/SendLoanNoticeModal";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
@@ -24,11 +25,13 @@ import {
   type TableColumn,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type {
   CashDenominationsPayload,
   GoldLoanRecord,
+  LoanNoticeRecord,
   PaymentDetailsPayload,
   PaymentMode,
 } from "@/types";
@@ -105,6 +108,7 @@ function buildBackendSchedule(gl: BackendGoldLoan, mapped: GoldLoanRecord): Inst
 export default function GoldLoanDetailPage() {
   const params = useParams<{ id: string }>();
   const { isBackendSession } = useAuth();
+  const { t } = useLanguage();
   const { addToast } = useToast();
   const [loan, setLoan] = useState<GoldLoanRecord | null>(null);
   const [rawLoan, setRawLoan] = useState<BackendGoldLoan | null>(null);
@@ -125,6 +129,9 @@ export default function GoldLoanDetailPage() {
   const [paymentDetails, setPaymentDetails] = useState<PaymentDetailsPayload>(
     createEmptyPaymentDetails
   );
+  const [notices, setNotices] = useState<LoanNoticeRecord[]>([]);
+  const [noticeTarget, setNoticeTarget] = useState<NoticeTargetLoan | null>(null);
+  const [downloadingNoticeId, setDownloadingNoticeId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!isBackendSession) {
@@ -151,6 +158,12 @@ export default function GoldLoanDetailPage() {
         setOutstandingPrincipal(mapped.outstandingPrincipal);
         setSchedule(buildBackendSchedule(gl, mapped));
         setPrincipalInput(String(minPrincipal));
+        tarkaApi
+          .getLoanNotices(gl.id)
+          .then((rows) => {
+            if (!cancelled) setNotices(rows || []);
+          })
+          .catch(() => {});
       })
       .catch((err) => {
         if (!cancelled) {
@@ -514,8 +527,8 @@ export default function GoldLoanDetailPage() {
           <div className="space-y-1.5">
             <Breadcrumbs
               items={[
-                { label: "Dashboard", href: "/dashboard" },
-                { label: "Gold Loans", href: "/gold-loans" },
+                { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                { label: t("goldLoans.title", "Gold Loans"), href: "/gold-loans" },
                 { label: loan.loanNo },
               ]}
             />
@@ -589,17 +602,38 @@ export default function GoldLoanDetailPage() {
                 className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
                 icon={<ArrowLeft className="h-4 w-4" />}
               >
-                Back to Gold Loans
+                {t("goldLoanDetail.backToGoldLoans", "Back to Gold Loans")}
               </Button>
             </Link>
             {nextDueRow && loan.disbursementStatus === "disbursed" && outstandingPrincipal > 0 && (
-              <Button
-                className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
-                icon={<Banknote className="h-4 w-4" />}
-                onClick={() => openCollectModal(nextDueRow)}
-              >
-                Collect Payment
-              </Button>
+              <>
+                <Button
+                  className="bg-rose-600 text-white hover:bg-rose-700 font-bold shadow-sm border border-rose-400/40"
+                  icon={<Send className="h-4 w-4" />}
+                  onClick={() =>
+                    setNoticeTarget({
+                      id: rawLoan?.id ?? loan.loanNo,
+                      loan_number: loan.loanNo,
+                      member_name: loan.memberName,
+                      member_code: loan.memberId,
+                      member_phone: loan.phone,
+                      member_email: (rawLoan?.member as { email?: string | null } | undefined)?.email ?? null,
+                      outstanding_principal: outstandingPrincipal,
+                      interest_due: loan.monthlyInterestDue,
+                      days_overdue: Number(rawLoan?.days_since_last_payment || 0),
+                    })
+                  }
+                >
+                  {t("goldLoanDetail.sendNotice", "Send Notice")}
+                </Button>
+                <Button
+                  className="bg-white text-primary-800 hover:bg-blue-50 font-bold shadow-sm"
+                  icon={<Banknote className="h-4 w-4" />}
+                  onClick={() => openCollectModal(nextDueRow)}
+                >
+                  {t("goldLoanDetail.collectPayment", "Collect Payment")}
+                </Button>
+              </>
             )}
           </div>
         </div>
@@ -833,6 +867,137 @@ export default function GoldLoanDetailPage() {
             />
           </Card>
         </div>
+
+        {/* Issued Loan Notices */}
+        {isBackendSession && loan.disbursementStatus === "disbursed" && (
+          <Card className="rounded-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2">
+                <FileText className="h-5 w-5 text-rose-600" />
+                <div>
+                  <h2 className="text-base font-extrabold text-neutral-900">
+                    {t("goldLoanDetail.issuedNoticesTitle", "Issued Official Notices")} ({notices.length})
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    {t("goldLoanDetail.issuedNoticesSub", "Overdue reminders, NPA demand notices, and auction warnings sent to the member")}
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="danger"
+                icon={<Send className="h-3.5 w-3.5" />}
+                onClick={() =>
+                  setNoticeTarget({
+                    id: rawLoan?.id ?? loan.loanNo,
+                    loan_number: loan.loanNo,
+                    member_name: loan.memberName,
+                    member_code: loan.memberId,
+                    member_phone: loan.phone,
+                    member_email: (rawLoan?.member as { email?: string | null } | undefined)?.email ?? null,
+                    outstanding_principal: outstandingPrincipal,
+                    interest_due: loan.monthlyInterestDue,
+                    days_overdue: Number(rawLoan?.days_since_last_payment || 0),
+                  })
+                }
+              >
+                {t("goldLoanDetail.sendNotice", "Send Notice")}
+              </Button>
+            </div>
+
+            {notices.length === 0 ? (
+              <p className="text-xs text-neutral-500 py-3">
+                No notices have been issued for this loan yet.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {notices.map((n) => (
+                  <div
+                    key={n.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-neutral-900">
+                          {n.notice_number}
+                        </span>
+                        <Badge
+                          variant={
+                            n.notice_type === "final_auction"
+                              ? "error"
+                              : n.notice_type === "npa_demand"
+                                ? "warning"
+                                : "info"
+                          }
+                        >
+                          {n.notice_type === "final_auction"
+                            ? "Final Auction"
+                            : n.notice_type === "npa_demand"
+                              ? "NPA Demand"
+                              : "Overdue Reminder"}
+                        </Badge>
+                        <Badge
+                          variant={
+                            n.email_status === "sent"
+                              ? "success"
+                              : n.email_status === "failed"
+                                ? "error"
+                                : "neutral"
+                          }
+                        >
+                          Email: {n.email_status}
+                        </Badge>
+                      </div>
+                      <p className="text-sm font-bold text-neutral-900">{n.subject}</p>
+                      <p className="text-[11px] text-neutral-500">
+                        Sent {formatDateIN(n.sent_at.slice(0, 10))} by {n.sent_by_name || "Staff"} • Overdue:{" "}
+                        {n.days_overdue_at_send}d • Dues:{" "}
+                        {formatINR(Number(n.outstanding_principal_at_send) + Number(n.interest_due_at_send))}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      loading={downloadingNoticeId === n.id}
+                      icon={<Download className="h-3.5 w-3.5" />}
+                      onClick={async () => {
+                        setDownloadingNoticeId(n.id);
+                        try {
+                          const blob = await tarkaApi.fetchNoticePdfBlob(n.id);
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `Notice-${n.notice_number}.pdf`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          setTimeout(() => URL.revokeObjectURL(url), 5000);
+                        } catch (err) {
+                          addToast({
+                            type: "error",
+                            message: err instanceof Error ? err.message : "Failed to download PDF",
+                          });
+                        } finally {
+                          setDownloadingNoticeId(null);
+                        }
+                      }}
+                    >
+                      {t("goldLoanDetail.downloadPdf", "Download PDF")}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
+
+        <SendLoanNoticeModal
+          loan={noticeTarget}
+          onClose={() => setNoticeTarget(null)}
+          onSuccess={(res) =>
+            setNotices((prev) => [...(res.notices ?? [res.notice]), ...prev])
+          }
+        />
 
         {/* Collect Specific Month EMI Payment Modal */}
         <Modal

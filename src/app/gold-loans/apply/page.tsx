@@ -6,6 +6,7 @@ import { CheckCircle2, Coins, Info } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Breadcrumbs, Button, Card, Input, Select, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import {
   mapMemberToCustomer,
   tarkaApi,
@@ -18,6 +19,7 @@ import type { CustomerRecord } from "@/types";
 export default function ApplyGoldLoanPage() {
   const router = useRouter();
   const { isBackendSession } = useAuth();
+  const { t } = useLanguage();
   const { addToast } = useToast();
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [config, setConfig] = useState<BackendGoldLoanConfig | null>(null);
@@ -174,14 +176,14 @@ export default function ApplyGoldLoanPage() {
           <div className="space-y-1">
             <Breadcrumbs
               items={[
-                { label: "Dashboard", href: "/dashboard" },
-                { label: "Gold Loans", href: "/gold-loans" },
-                { label: "Apply Gold Loan" },
+                { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                { label: t("goldLoans.title", "Gold Loans"), href: "/gold-loans" },
+                { label: t("goldLoanApply.breadcrumb", "Apply Gold Loan") },
               ]}
             />
-            <h1 className="text-2xl font-extrabold text-white">Gold Loan Application</h1>
+            <h1 className="text-2xl font-extrabold text-white">{t("goldLoanApply.title", "Gold Loan Application")}</h1>
             <p className="text-sm text-blue-100">
-              Submit a new member gold loan application using active society valuation &amp; LTV terms.
+              {t("goldLoanApply.subtitle", "Appraise pledged gold ornaments, compute max LTV eligibility, and submit for approval.")}
             </p>
           </div>
           <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-white/15 items-center justify-center">

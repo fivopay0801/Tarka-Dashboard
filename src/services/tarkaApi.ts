@@ -44,6 +44,9 @@ export interface BackendMember {
   email: string | null;
   address: string | null;
   branch: string | null;
+  reference_member_number?: string | null;
+  reference_person_name?: string | null;
+  reference_member_id?: number | null;
   aadhar_url: string | null;
   pan_url: string | null;
   kyc_status: "pending" | "verified" | "rejected";
@@ -604,6 +607,9 @@ export function mapMemberToCustomer(m: BackendMember): CustomerRecord {
     goldLoanCount: m.summary?.total_gold_loans ?? (m.gold_loans?.length || 0),
     joinedAt: (m.membership_since || m.created_at || new Date().toISOString()).slice(0, 10),
     address: m.address || "—",
+    referenceMemberNumber: m.reference_member_number ?? null,
+    referencePersonName: m.reference_person_name ?? null,
+    referenceMemberId: m.reference_member_id ?? null,
   };
 }
 
@@ -818,6 +824,15 @@ export const tarkaApi = {
       method: "POST",
       body: formData,
     }),
+  lookupReferenceMember: (query: string, excludeMemberId?: string | number) => {
+    const sp = new URLSearchParams({ query });
+    if (excludeMemberId !== undefined) {
+      sp.set("exclude_member_id", String(excludeMemberId));
+    }
+    return apiRequest<import("@/types").ReferenceLookupResponse>(
+      `/director/members/reference-lookup?${sp.toString()}`
+    );
+  },
   updateMember: (
     id: string,
     body: Partial<{
@@ -827,6 +842,8 @@ export const tarkaApi = {
       address: string | null;
       branch: string;
       is_active: boolean;
+      reference_member_number: string | null;
+      reference_person_name: string | null;
     }>
   ) =>
     apiRequest<BackendMember>(`/director/members/${encodeURIComponent(id)}`, {
@@ -1194,4 +1211,40 @@ export const tarkaApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+
+  // NPA & Loan Notices
+  getNpaGoldLoans: (bucket?: string) =>
+    apiRequest<import("@/types").NpaOverviewResponse>(
+      bucket ? `/director/gold-loans/npa?bucket=${encodeURIComponent(bucket)}` : "/director/gold-loans/npa"
+    ),
+  getLoanNotices: (loanId: string | number) =>
+    apiRequest<import("@/types").LoanNoticeRecord[]>(
+      `/director/gold-loans/${encodeURIComponent(String(loanId))}/notices`
+    ),
+  sendLoanNotice: (
+    loanId: string | number,
+    body: {
+      notice_type: import("@/types").LoanNoticeType;
+      subject?: string;
+      message?: string;
+      language?: "en" | "hi" | "mr";
+      items?: {
+        language: "en" | "hi" | "mr";
+        subject: string;
+        message: string;
+      }[];
+      send_email: boolean;
+      send_app_notification: boolean;
+      recipient_email?: string;
+    }
+  ) =>
+    apiRequest<import("@/types").SendLoanNoticeResponse>(
+      `/director/gold-loans/${encodeURIComponent(String(loanId))}/notices`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
+  fetchNoticePdfBlob: (noticeId: number | string) =>
+    fetchAuthorizedPdfBlob(`/director/gold-loans/notices/${encodeURIComponent(String(noticeId))}/pdf`),
 };

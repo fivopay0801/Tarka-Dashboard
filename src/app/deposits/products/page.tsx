@@ -18,6 +18,7 @@ import {
   type TableColumn,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { mapBackendFdProduct, tarkaApi } from "@/services/tarkaApi";
 import { formatINR } from "@/lib/utils";
 import type { FdProductRecord } from "@/types";
@@ -25,6 +26,7 @@ import type { FdProductRecord } from "@/types";
 export default function FdProductsPage() {
   const router = useRouter();
   const { isBackendSession, can } = useAuth();
+  const { t } = useLanguage();
   const { addToast } = useToast();
   const [products, setProducts] = useState<FdProductRecord[]>([]);
   const [search, setSearch] = useState("");
@@ -253,14 +255,14 @@ export default function FdProductsPage() {
           <div className="space-y-1.5">
             <Breadcrumbs
               items={[
-                { label: "Dashboard", href: "/dashboard" },
-                { label: "Fixed Deposits (FD)", href: "/deposits" },
-                { label: "FD Products" },
+                { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                { label: t("deposits.title", "Fixed Deposits (FD)"), href: "/deposits" },
+                { label: t("depositProducts.breadcrumb", "FD Products") },
               ]}
             />
-            <h1 className="text-2xl font-extrabold text-white">FD Products &amp; Schemes</h1>
+            <h1 className="text-2xl font-extrabold text-white">{t("depositProducts.title", "FD Products & Schemes")}</h1>
             <p className="text-sm text-blue-100">
-              All interest rates, tenures, deposit limits, and premature closure rules are defined here and inherited at FD booking.
+              {t("depositProducts.subtitle", "Manage society Fixed Deposit schemes, interest rates, tenures, and premature penalty rules.")}
             </p>
           </div>
           {canManageProducts && (
@@ -269,7 +271,7 @@ export default function FdProductsPage() {
               icon={<Plus className="h-4 w-4" />}
               onClick={() => setIsAddOpen(true)}
             >
-              Add FD Product
+              {t("depositProducts.addProduct", "Add FD Product")}
             </Button>
           )}
         </div>
