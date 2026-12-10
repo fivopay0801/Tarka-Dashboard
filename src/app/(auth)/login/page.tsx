@@ -150,10 +150,10 @@ export default function LoginPage() {
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary-700">
                 <Shield className="h-4 w-4" />
-                <span>{t("login.staffAccess", "Staff Access")}</span>
+                <span>{t("login.staffAccess", "Tarka Access")}</span>
               </div>
               <h2 className="text-2xl font-extrabold text-neutral-900">
-                {t("login.title", "Staff Sign In")}
+                {t("login.title", "Log In")}
               </h2>
               <p className="text-xs text-neutral-500 leading-relaxed">
                 {t("login.subtitle", "Enter your email and password to access your Tarka Society workspace.")}
@@ -223,7 +223,7 @@ export default function LoginPage() {
         </div>
 
         <p className="text-center text-xs text-neutral-400">
-          {t("login.footerNote", "Tarka Urban Co-op Credit Society Ltd. • Secure Staff Portal")}
+          {t("login.footerNote", "Tarka Urban Co-op Credit Society Ltd. • Secure Portal")}
         </p>
       </div>
     </div>

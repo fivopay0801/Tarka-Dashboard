@@ -468,9 +468,13 @@ export default function CustomerNotificationsPage() {
       header: "Notification & Message",
       sortable: true,
       render: (_, row) => (
-        <div className="max-w-md">
-          <p className="font-bold text-neutral-900">{row.title}</p>
-          <p className="text-xs text-neutral-500 truncate mt-0.5">{row.message}</p>
+        <div className="max-w-sm whitespace-normal">
+          <p className="font-bold text-neutral-900 line-clamp-2 wrap-break-word" title={row.title}>
+            {row.title}
+          </p>
+          <p className="text-xs text-neutral-500 truncate mt-0.5" title={row.message}>
+            {row.message}
+          </p>
         </div>
       ),
     },
