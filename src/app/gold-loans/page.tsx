@@ -50,6 +50,7 @@ export default function GoldLoansPage() {
     overdueMonthlyRate: "2.5",
     overdueDaysThreshold: "180",
     minPrincipalPayment: "500",
+    processingFeePercent: "0.5",
   });
 
   useEffect(() => {
@@ -78,6 +79,7 @@ export default function GoldLoansPage() {
             overdueMonthlyRate: String(cfg.overdue_monthly_rate ?? 2.5),
             overdueDaysThreshold: String(cfg.overdue_days_threshold ?? 180),
             minPrincipalPayment: String(cfg.min_principal_payment ?? 500),
+            processingFeePercent: String(cfg.processing_fee_percent ?? 0.5),
           }));
         }
       })
@@ -123,6 +125,7 @@ export default function GoldLoansPage() {
           overdue_monthly_rate: Number(rateDraft.overdueMonthlyRate) || 2.5,
           overdue_days_threshold: Number(rateDraft.overdueDaysThreshold) || 180,
           min_principal_payment: Number(rateDraft.minPrincipalPayment) || 500,
+          processing_fee_percent: Number(rateDraft.processingFeePercent) >= 0 ? Number(rateDraft.processingFeePercent) : 0.5,
         });
         setRates({
           rate24KPerGram: updated.rates_by_purity["24K"],
@@ -479,6 +482,15 @@ export default function GoldLoansPage() {
                 min={100}
                 value={rateDraft.minPrincipalPayment}
                 onChange={(e) => setRateDraft({ ...rateDraft, minPrincipalPayment: e.target.value })}
+              />
+              <Input
+                label="Processing Fee (%)"
+                type="number"
+                step="0.1"
+                min={0}
+                max={10}
+                value={rateDraft.processingFeePercent}
+                onChange={(e) => setRateDraft({ ...rateDraft, processingFeePercent: e.target.value })}
               />
             </div>
           </form>

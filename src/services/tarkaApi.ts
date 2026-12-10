@@ -193,6 +193,16 @@ export interface BackendGoldLoanPayment {
   created_at: string;
 }
 
+export interface BackendGoldLoanOrnament {
+  ornament_type: string;
+  purity: "24K" | "22K" | "20K" | "18K";
+  gross_weight_grams: number;
+  net_weight_grams: number;
+  rate_per_gram?: number;
+  market_value?: number;
+  photo_url?: string | null;
+}
+
 export interface BackendGoldLoan {
   id: number;
   loan_number: string;
@@ -200,6 +210,10 @@ export interface BackendGoldLoan {
   ornament_type: string;
   purity: "24K" | "22K" | "20K" | "18K";
   weight_grams: number;
+  gross_weight_grams?: number;
+  net_weight_grams?: number;
+  gold_photo_url?: string | null;
+  ornaments?: BackendGoldLoanOrnament[];
   rate_per_gram: number;
   market_value: number;
   max_eligible_amount: number;
@@ -217,6 +231,8 @@ export interface BackendGoldLoan {
   is_overdue?: boolean;
   days_since_last_payment?: number;
   branch: string | null;
+  visit_date?: string | null;
+  visit_slot?: string | null;
   status: "pending" | "active" | "rejected" | "closed";
   disbursement_status?: "pending_disbursement" | "assigned_to_cashier" | "disbursed" | null;
   disbursed_at?: string | null;
@@ -235,6 +251,9 @@ export interface BackendGoldLoan {
 export interface BackendGoldLoanQuote {
   purity: "24K" | "22K" | "20K" | "18K";
   weight_grams: number;
+  gross_weight_grams?: number;
+  net_weight_grams?: number;
+  gold_photo_url?: string | null;
   rate_per_gram: number;
   market_value: number;
   max_ltv_ratio: number;
@@ -298,6 +317,8 @@ export interface BackendDisbursementItem {
   branch: string | null;
   sanctioned_amount: number;
   processing_fee: number;
+  processing_fee_mode?: "deducted" | "cash_separate";
+  processing_fee_cash_denominations?: CashDenominationsPayload | null;
   net_disbursement_amount: number;
   approved_date: string;
   approved_by_role: string;
@@ -949,6 +970,7 @@ export const tarkaApi = {
     overdue_monthly_rate?: number;
     overdue_days_threshold?: number;
     min_principal_payment?: number;
+    processing_fee_percent?: number;
   }) =>
     apiRequest<BackendGoldLoanConfig>("/director/gold-loan-config", {
       method: "PUT",
@@ -973,17 +995,50 @@ export const tarkaApi = {
       `/director/gold-loans/${encodeURIComponent(id)}/pay-summary`
     ),
   getGoldLoans: () => apiRequest<BackendGoldLoan[]>("/director/gold-loans"),
-  applyGoldLoan: (body: {
-    member_id: string | number;
-    ornament_type: string;
-    purity: "24K" | "22K" | "20K" | "18K";
-    weight_grams: number;
-    requested_amount: number;
-    branch?: string;
-  }) =>
+  applyGoldLoan: (
+    body:
+      | FormData
+      | {
+          member_id: string | number;
+          ornament_type: string;
+          purity: "24K" | "22K" | "20K" | "18K";
+          weight_grams: number;
+          gross_weight_grams?: number;
+          net_weight_grams?: number;
+          requested_amount: number;
+          base_monthly_rate?: number;
+          overdue_monthly_rate?: number;
+          processing_fee?: number;
+          visit_date?: string;
+          visit_slot?: string;
+          branch?: string;
+        }
+  ) =>
     apiRequest<BackendGoldLoan>("/director/gold-loans", {
       method: "POST",
+      body: body instanceof FormData ? body : JSON.stringify(body),
+    }),
+  updateGoldLoanTerms: (
+    id: string | number,
+    body: Partial<{
+      base_monthly_rate: number;
+      overdue_monthly_rate: number;
+      overdue_days_threshold: number;
+      processing_fee: number;
+      gross_weight_grams: number;
+      net_weight_grams: number;
+      visit_date: string | null;
+      visit_slot: string | null;
+    }>
+  ) =>
+    apiRequest<BackendGoldLoan>(`/director/gold-loans/${encodeURIComponent(String(id))}/terms`, {
+      method: "PATCH",
       body: JSON.stringify(body),
+    }),
+  uploadGoldLoanPhoto: (id: string | number, formData: FormData) =>
+    apiRequest<BackendGoldLoan>(`/director/gold-loans/${encodeURIComponent(String(id))}/photo`, {
+      method: "POST",
+      body: formData,
     }),
   getGoldLoanById: (id: string) => apiRequest<BackendGoldLoan>(`/director/gold-loans/${id}`),
   reviewGoldLoan: (id: string, status: "active" | "rejected", remarks?: string) =>
@@ -1078,6 +1133,9 @@ export const tarkaApi = {
     body: {
       paid_to_name: string;
       disbursed_amount: number;
+      processing_fee?: number;
+      processing_fee_mode?: "deducted" | "cash_separate";
+      processing_fee_cash_denominations?: CashDenominationsPayload;
       payment_mode: string;
       transaction_id: string;
       remarks?: string;

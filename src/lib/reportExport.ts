@@ -8,6 +8,7 @@ import { formatPaymentDetailsSummary } from "@/components/ui/PaymentModeDetailsI
 import { hasBackendSession } from "@/services/api";
 import { tarkaApi } from "@/services/tarkaApi";
 import type { FixedDepositRecord, LoanDisbursementRecord, SharePurchaseRecord } from "@/types";
+import type { BackendGoldLoan, BackendGoldLoanPayment } from "@/services/tarkaApi";
 
 function triggerBlobDownload(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -491,5 +492,42 @@ export async function exportDisbursementVoucherPdf(disb: LoanDisbursementRecord)
     ],
     refCode: disb.loanNo,
     fileName: `${sanitizePdf(disb.loanNo)}-Disbursement-Voucher.pdf`,
+  });
+}
+
+export async function exportGoldLoanReceiptPdf(
+  loan: BackendGoldLoan,
+  payment: BackendGoldLoanPayment
+) {
+  const memberName = loan.member?.full_name || `Member #${loan.member_id}`;
+  const memberId = loan.member?.member_id || String(loan.member_id);
+
+  await exportCertificatePdf({
+    bannerTitle: "GOLD LOAN PAYMENT RECEIPT",
+    statement: `This receipt confirms that Rs. ${Number(payment.total_paid).toLocaleString("en-IN")} was collected from ${memberName} (${memberId}) against Gold Loan ${loan.loan_number} via ${payment.payment_mode}. Interest received: Rs. ${Number(payment.interest_paid).toLocaleString("en-IN")}; principal received: Rs. ${Number(payment.principal_paid).toLocaleString("en-IN")}; remaining principal after payment: Rs. ${Number(payment.remaining_principal).toLocaleString("en-IN")}.`,
+    tableHeaders: [
+      "Receipt ID",
+      "Loan No",
+      "Member",
+      "Payment Date",
+      "Interest Paid",
+      "Principal Paid",
+      "Total Collected",
+      "Remaining Bal.",
+      "Mode",
+    ],
+    tableRow: [
+      payment.receipt_id,
+      loan.loan_number,
+      `${memberName} (${memberId})`,
+      formatDateIN(String(payment.created_at).slice(0, 10)),
+      `Rs. ${Number(payment.interest_paid).toLocaleString("en-IN")}`,
+      `Rs. ${Number(payment.principal_paid).toLocaleString("en-IN")}`,
+      `Rs. ${Number(payment.total_paid).toLocaleString("en-IN")}`,
+      `Rs. ${Number(payment.remaining_principal).toLocaleString("en-IN")}`,
+      payment.payment_mode,
+    ],
+    refCode: payment.receipt_id,
+    fileName: `${sanitizePdf(payment.receipt_id)}-${sanitizePdf(loan.loan_number)}-Payment-Receipt.pdf`,
   });
 }

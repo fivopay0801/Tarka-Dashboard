@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Download, FileText, Percent, Send, ShieldCheck, Wallet, XCircle } from "lucide-react";
+import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Download, FileText, Image as ImageIcon, Pencil, Percent, Send, ShieldCheck, UploadCloud, Wallet, XCircle } from "lucide-react";
 import SendLoanNoticeModal, { type NoticeTargetLoan } from "@/components/loans/SendLoanNoticeModal";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
@@ -26,8 +26,9 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan } from "@/services/tarkaApi";
+import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan, type BackendGoldLoanPayment } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
+import { exportGoldLoanReceiptPdf } from "@/lib/reportExport";
 import type {
   CashDenominationsPayload,
   GoldLoanRecord,
@@ -132,6 +133,20 @@ export default function GoldLoanDetailPage() {
   const [notices, setNotices] = useState<LoanNoticeRecord[]>([]);
   const [noticeTarget, setNoticeTarget] = useState<NoticeTargetLoan | null>(null);
   const [downloadingNoticeId, setDownloadingNoticeId] = useState<number | null>(null);
+  const [downloadingReceiptId, setDownloadingReceiptId] = useState<string | null>(null);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [isTermsOpen, setIsTermsOpen] = useState(false);
+  const [isSavingTerms, setIsSavingTerms] = useState(false);
+  const [termsDraft, setTermsDraft] = useState({
+    baseMonthlyRate: "2",
+    overdueMonthlyRate: "2.5",
+    overdueDaysThreshold: "180",
+    processingFee: "0",
+    grossWeightGrams: "0",
+    netWeightGrams: "0",
+    visitDate: "",
+    visitSlot: "",
+  });
 
   useEffect(() => {
     if (!isBackendSession) {
@@ -261,6 +276,25 @@ export default function GoldLoanDetailPage() {
       } catch {
         // Keep existing schedule values if summary call fails
       }
+    }
+  };
+
+  const handleDownloadReceipt = async (payment: BackendGoldLoanPayment) => {
+    if (!rawLoan) return;
+    setDownloadingReceiptId(payment.receipt_id);
+    try {
+      await exportGoldLoanReceiptPdf(rawLoan, payment);
+      addToast({
+        type: "success",
+        message: `Downloaded receipt ${payment.receipt_id}`,
+      });
+    } catch (error) {
+      addToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Failed to download receipt PDF",
+      });
+    } finally {
+      setDownloadingReceiptId(null);
     }
   };
 
@@ -464,6 +498,12 @@ export default function GoldLoanDetailPage() {
   ];
 
   const paidCount = schedule.filter((r) => r.status === "Paid").length;
+  const latestPayment = (rawLoan?.payments || [])
+    .slice()
+    .sort((a, b) => {
+      const timeDiff = new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+      return timeDiff !== 0 ? timeDiff : Number(b.id || 0) - Number(a.id || 0);
+    })[0] || null;
 
   if (!loan) {
     return (
@@ -663,7 +703,31 @@ export default function GoldLoanDetailPage() {
                   <Coins className="h-4 w-4" />
                   <span>Collateral &amp; Member Info</span>
                 </div>
-                <Badge variant="info">{loan.purity}</Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="info">{loan.purity}</Badge>
+                  {isBackendSession && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      icon={<Pencil className="h-3 w-3" />}
+                      onClick={() => {
+                        setTermsDraft({
+                          baseMonthlyRate: String(rawLoan?.base_monthly_rate ?? monthlyRatePercent),
+                          overdueMonthlyRate: String(rawLoan?.overdue_monthly_rate ?? 2.5),
+                          overdueDaysThreshold: String(rawLoan?.overdue_days_threshold ?? 180),
+                          processingFee: String(rawLoan?.processing_fee ?? 0),
+                          grossWeightGrams: String(rawLoan?.gross_weight_grams ?? loan.grossWeightGrams),
+                          netWeightGrams: String(rawLoan?.net_weight_grams ?? loan.grossWeightGrams),
+                          visitDate: rawLoan?.visit_date || "",
+                          visitSlot: rawLoan?.visit_slot || "",
+                        });
+                        setIsTermsOpen(true);
+                      }}
+                    >
+                      Edit Terms
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <dl className="grid grid-cols-1 gap-3 text-sm">
@@ -679,8 +743,11 @@ export default function GoldLoanDetailPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
-                    <dt className="text-xs text-neutral-500">Gross Weight</dt>
-                    <dd className="font-bold text-neutral-900 mt-0.5">{loan.grossWeightGrams} g</dd>
+                    <dt className="text-xs text-neutral-500">Gross / Net Weight</dt>
+                    <dd className="font-bold text-neutral-900 mt-0.5">
+                      {rawLoan?.gross_weight_grams ?? loan.grossWeightGrams}g /{" "}
+                      <span className="text-amber-800">{rawLoan?.net_weight_grams ?? loan.grossWeightGrams}g</span>
+                    </dd>
                   </div>
                   <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
                     <dt className="text-xs text-neutral-500">Interest Rate</dt>
@@ -689,7 +756,124 @@ export default function GoldLoanDetailPage() {
                     </dd>
                   </div>
                 </div>
+                <div className="p-3 rounded-xl bg-neutral-50 border border-border-light flex items-center justify-between gap-2">
+                  <div>
+                    <dt className="text-xs text-neutral-500">Processing Fee</dt>
+                    <dd className="font-bold text-neutral-900 mt-0.5">
+                      {formatINR(Number(rawLoan?.processing_fee ?? 0))}
+                    </dd>
+                  </div>
+                  {rawLoan?.is_overdue && <Badge variant="error">2.5%/mo Overdue Active</Badge>}
+                </div>
+                {(rawLoan?.visit_date || rawLoan?.visit_slot) && (
+                  <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 flex items-center gap-2.5">
+                    <Calendar className="h-4 w-4 text-primary-700 shrink-0" />
+                    <div>
+                      <dt className="text-xs text-primary-800 font-semibold">
+                        Scheduled Branch Visit (Gold Submission)
+                      </dt>
+                      <dd className="text-xs font-bold text-neutral-900 mt-0.5">
+                        {[rawLoan.visit_date, rawLoan.visit_slot].filter(Boolean).join(" • ")}
+                      </dd>
+                    </div>
+                  </div>
+                )}
               </dl>
+
+              {/* Pledged Ornaments Breakdown (if multiple/detailed items) */}
+              {rawLoan?.ornaments && rawLoan.ornaments.length > 0 && (
+                <div className="rounded-xl border border-amber-200/80 bg-white p-3 space-y-2.5">
+                  <p className="text-xs font-bold text-amber-900">
+                    Itemized Ornaments ({rawLoan.ornaments.length})
+                  </p>
+                  <div className="space-y-2">
+                    {rawLoan.ornaments.map((orn, idx) => (
+                      <div
+                        key={`${orn.ornament_type}-${idx}`}
+                        className="flex items-center justify-between gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50/70 p-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {orn.photo_url ? (
+                            <a href={orn.photo_url} target="_blank" rel="noreferrer" className="shrink-0">
+                              <img
+                                src={orn.photo_url}
+                                alt={orn.ornament_type}
+                                className="w-10 h-10 rounded-lg object-cover border border-amber-200 bg-white"
+                              />
+                            </a>
+                          ) : (
+                            <div className="w-10 h-10 rounded-lg bg-amber-100/70 text-amber-700 flex items-center justify-center shrink-0 font-bold">
+                              #{idx + 1}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-neutral-900 truncate">{orn.ornament_type}</p>
+                            <p className="text-[11px] text-neutral-500">
+                              {orn.purity} • Gross: {orn.gross_weight_grams}g • Net: {orn.net_weight_grams}g
+                            </p>
+                          </div>
+                        </div>
+                        {orn.market_value !== undefined && (
+                          <span className="font-bold text-neutral-800 shrink-0">
+                            {formatINR(orn.market_value)}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Pledged Gold Ornament Photo */}
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                    <ImageIcon className="h-3.5 w-3.5" /> Pledged Gold Photo
+                  </span>
+                  {isBackendSession && (
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-bold text-amber-900 hover:bg-amber-50 cursor-pointer">
+                      <UploadCloud className="h-3 w-3" />
+                      <span>{isUploadingPhoto ? "Uploading..." : rawLoan?.gold_photo_url ? "Replace" : "Upload"}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/jpg"
+                        className="hidden"
+                        disabled={isUploadingPhoto}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file || !rawLoan) return;
+                          setIsUploadingPhoto(true);
+                          try {
+                            const fd = new FormData();
+                            fd.append("gold_photo", file);
+                            const updated = await tarkaApi.uploadGoldLoanPhoto(rawLoan.id, fd);
+                            setRawLoan(updated);
+                            addToast({ type: "success", message: "Gold ornament photo uploaded" });
+                          } catch (err) {
+                            addToast({
+                              type: "error",
+                              message: err instanceof Error ? err.message : "Photo upload failed",
+                            });
+                          } finally {
+                            setIsUploadingPhoto(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                {rawLoan?.gold_photo_url ? (
+                  <a href={rawLoan.gold_photo_url} target="_blank" rel="noreferrer" className="block">
+                    <img
+                      src={rawLoan.gold_photo_url}
+                      alt="Pledged gold ornament"
+                      className="w-full h-36 object-cover rounded-lg border border-amber-200 bg-white"
+                    />
+                  </a>
+                ) : (
+                  <p className="text-[11px] text-neutral-500">No gold ornament photo uploaded yet.</p>
+                )}
+              </div>
 
               <div className="pt-1 space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
@@ -761,6 +945,17 @@ export default function GoldLoanDetailPage() {
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant="info">{paidCount} Receipt{paidCount === 1 ? "" : "s"}</Badge>
+                {latestPayment && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    loading={downloadingReceiptId === latestPayment.receipt_id}
+                    icon={<Download className="h-3.5 w-3.5" />}
+                    onClick={() => handleDownloadReceipt(latestPayment)}
+                  >
+                    Download Receipt
+                  </Button>
+                )}
                 {nextDueRow && loan.disbursementStatus === "disbursed" && outstandingPrincipal > 0 && (
                   <Button
                     size="sm"
@@ -862,6 +1057,21 @@ export default function GoldLoanDetailPage() {
                   key: "payment_mode",
                   header: "Mode",
                   render: (v) => <Badge variant="neutral">{String(v)}</Badge>,
+                },
+                {
+                  key: "action",
+                  header: "Action",
+                  render: (_, row) => (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      loading={downloadingReceiptId === row.receipt_id}
+                      onClick={() => handleDownloadReceipt(row)}
+                      icon={<Download className="h-3.5 w-3.5" />}
+                    >
+                      Download Receipt
+                    </Button>
+                  ),
                 },
               ]}
             />
@@ -998,6 +1208,141 @@ export default function GoldLoanDetailPage() {
             setNotices((prev) => [...(res.notices ?? [res.notice]), ...prev])
           }
         />
+
+        {/* Edit Gold Loan Terms Modal */}
+        <Modal
+          isOpen={isTermsOpen}
+          onClose={() => {
+            if (!isSavingTerms) setIsTermsOpen(false);
+          }}
+          title="Edit Gold Loan Terms"
+          subtitle={`${loan.loanNo} • ${loan.memberName}`}
+          icon={<Pencil className="h-5 w-5" />}
+          size="md"
+          footer={
+            <>
+              <Button variant="outline" disabled={isSavingTerms} onClick={() => setIsTermsOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" form="edit-gold-terms-form" loading={isSavingTerms}>
+                Save Terms
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="edit-gold-terms-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!rawLoan || isSavingTerms) return;
+              setIsSavingTerms(true);
+              try {
+                const updated = await tarkaApi.updateGoldLoanTerms(rawLoan.id, {
+                  base_monthly_rate: Number(termsDraft.baseMonthlyRate),
+                  overdue_monthly_rate: Number(termsDraft.overdueMonthlyRate),
+                  overdue_days_threshold: Number(termsDraft.overdueDaysThreshold),
+                  processing_fee:
+                    loan.disbursementStatus !== "disbursed"
+                      ? Math.round(Number(termsDraft.processingFee) || 0)
+                      : undefined,
+                  gross_weight_grams: Number(termsDraft.grossWeightGrams),
+                  net_weight_grams: Number(termsDraft.netWeightGrams),
+                  visit_date: termsDraft.visitDate.trim() || null,
+                  visit_slot: termsDraft.visitSlot.trim() || null,
+                });
+                setRawLoan(updated);
+                setLoan({
+                  ...mapBackendGoldLoan(updated),
+                  minPrincipalRule: minPrincipalConfig,
+                });
+                setIsTermsOpen(false);
+                addToast({ type: "success", message: "Gold loan terms updated" });
+              } catch (err) {
+                addToast({
+                  type: "error",
+                  message: err instanceof Error ? err.message : "Failed to update terms",
+                });
+              } finally {
+                setIsSavingTerms(false);
+              }
+            }}
+            className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+          >
+            <Input
+              label="Base Monthly Rate (%)"
+              type="number"
+              step="0.1"
+              min="0.1"
+              value={termsDraft.baseMonthlyRate}
+              onChange={(e) => setTermsDraft({ ...termsDraft, baseMonthlyRate: e.target.value })}
+              required
+            />
+            <Input
+              label="Overdue Rate (% / mo)"
+              type="number"
+              step="0.1"
+              min="0.1"
+              value={termsDraft.overdueMonthlyRate}
+              onChange={(e) => setTermsDraft({ ...termsDraft, overdueMonthlyRate: e.target.value })}
+              required
+            />
+            <Input
+              label="Overdue Threshold (Days)"
+              type="number"
+              min="1"
+              value={termsDraft.overdueDaysThreshold}
+              onChange={(e) => setTermsDraft({ ...termsDraft, overdueDaysThreshold: e.target.value })}
+              required
+            />
+            <Input
+              label="Processing Fee (₹)"
+              type="number"
+              min="0"
+              disabled={loan.disbursementStatus === "disbursed"}
+              value={termsDraft.processingFee}
+              onChange={(e) => setTermsDraft({ ...termsDraft, processingFee: e.target.value })}
+              helperText={loan.disbursementStatus === "disbursed" ? "Locked after disbursement" : undefined}
+            />
+            <Input
+              label="Gross Weight (g)"
+              type="number"
+              step="0.1"
+              min="1"
+              value={termsDraft.grossWeightGrams}
+              onChange={(e) => setTermsDraft({ ...termsDraft, grossWeightGrams: e.target.value })}
+              required
+            />
+            <Input
+              label="Net Weight (g)"
+              type="number"
+              step="0.1"
+              min="1"
+              value={termsDraft.netWeightGrams}
+              onChange={(e) => setTermsDraft({ ...termsDraft, netWeightGrams: e.target.value })}
+              required
+            />
+            <Input
+              label="Branch Visit Date"
+              placeholder="e.g. 2026-12-12 or Tomorrow"
+              value={termsDraft.visitDate}
+              onChange={(e) => setTermsDraft({ ...termsDraft, visitDate: e.target.value })}
+            />
+            <Select
+              label="Branch Visit Slot"
+              value={termsDraft.visitSlot}
+              onChange={(e) => setTermsDraft({ ...termsDraft, visitSlot: e.target.value })}
+              options={[
+                { label: "Not scheduled", value: "" },
+                { label: "10:30 AM – 11:30 AM", value: "10:30 AM – 11:30 AM" },
+                { label: "11:30 AM – 12:30 PM", value: "11:30 AM – 12:30 PM" },
+                { label: "12:30 PM – 01:30 PM", value: "12:30 PM – 01:30 PM" },
+                { label: "02:30 PM – 03:30 PM", value: "02:30 PM – 03:30 PM" },
+                { label: "03:30 PM – 04:30 PM", value: "03:30 PM – 04:30 PM" },
+                { label: "04:30 PM – 05:30 PM", value: "04:30 PM – 05:30 PM" },
+              ]}
+            />
+          </form>
+        </Modal>
 
         {/* Collect Specific Month EMI Payment Modal */}
         <Modal

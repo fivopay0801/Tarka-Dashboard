@@ -17,6 +17,7 @@ import {
   buildPaymentDetailsPayload,
   Button,
   Card,
+  CashDenominationInput,
   createEmptyDenominations,
   createEmptyPaymentDetails,
   Input,
@@ -72,11 +73,16 @@ export default function LoanDisbursementPage() {
   const [recordForm, setRecordForm] = useState({
     paidToName: "",
     disbursedAmount: "",
+    processingFee: "0",
+    processingFeeMode: "deducted" as "deducted" | "cash_separate",
     paymentMode: "Bank Transfer" as DisbursementMethod,
     transactionId: "",
     remarks: "",
   });
   const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [feeCashDenominations, setFeeCashDenominations] = useState<CashDenominationsPayload>(
     createEmptyDenominations
   );
   const [paymentDetails, setPaymentDetails] = useState<PaymentDetailsPayload>(
@@ -107,6 +113,12 @@ export default function LoanDisbursementPage() {
     }
     return (paymentDetails.bank_name || "").trim().length >= 2;
   })();
+
+  const feeAmountNum = Math.max(0, Math.round(Number(recordForm.processingFee) || 0));
+  const isFeeDenomsValid =
+    recordForm.processingFeeMode !== "cash_separate" ||
+    feeAmountNum === 0 ||
+    feeCashDenominations.total === feeAmountNum;
 
   useEffect(() => {
     if (!isBackendSession) return;
@@ -139,11 +151,14 @@ export default function LoanDisbursementPage() {
     setRecordForm({
       paidToName: loan.memberName,
       disbursedAmount: String(loan.netDisbursementAmount),
+      processingFee: String(loan.processingFee || 0),
+      processingFeeMode: "deducted",
       paymentMode: "Bank Transfer",
       transactionId: "",
       remarks: "",
     });
     setCashDenominations(createEmptyDenominations());
+    setFeeCashDenominations(createEmptyDenominations());
     setPaymentDetails(createEmptyPaymentDetails());
   };
 
@@ -182,6 +197,13 @@ export default function LoanDisbursementPage() {
         });
         return;
       }
+      if (!isFeeDenomsValid) {
+        addToast({
+          type: "error",
+          message: `Processing fee cash denominations (${formatINR(feeCashDenominations.total)}) must match processing fee (${formatINR(feeAmountNum)})`,
+        });
+        return;
+      }
       setIsSaving(true);
       try {
         const mergedDetails =
@@ -200,6 +222,12 @@ export default function LoanDisbursementPage() {
         const savedItem = await tarkaApi.recordDisbursement(selectedLoan.id, {
           paid_to_name: paidTo,
           disbursed_amount: amountNum,
+          processing_fee: feeAmountNum,
+          processing_fee_mode: recordForm.processingFeeMode,
+          processing_fee_cash_denominations:
+            recordForm.processingFeeMode === "cash_separate" && feeAmountNum > 0
+              ? feeCashDenominations
+              : undefined,
           payment_mode: recordForm.paymentMode,
           transaction_id: txnId,
           remarks: recordForm.remarks.trim() || undefined,
@@ -209,6 +237,7 @@ export default function LoanDisbursementPage() {
         const mapped = mapBackendDisbursement(savedItem);
         setRecords((prev) => prev.map((r) => (r.id === mapped.id ? mapped : r)));
         setCashDenominations(createEmptyDenominations());
+        setFeeCashDenominations(createEmptyDenominations());
         setPaymentDetails(createEmptyPaymentDetails());
         setSelectedLoan(null);
         setReceiptLoan(mapped);
@@ -634,7 +663,8 @@ export default function LoanDisbursementPage() {
                   !recordForm.paidToName.trim() ||
                   !recordForm.transactionId.trim() ||
                   (Number(recordForm.disbursedAmount) || 0) <= 0 ||
-                  !isDisbPaymentValid
+                  !isDisbPaymentValid ||
+                  !isFeeDenomsValid
                 }
                 icon={<CheckCircle2 className="h-4 w-4" />}
               >
@@ -653,17 +683,79 @@ export default function LoanDisbursementPage() {
                   </span>
                 </div>
                 <div>
-                  <span className="text-neutral-500 block">Processing Fee</span>
+                  <span className="text-neutral-500 block">
+                    Processing Fee ({recordForm.processingFeeMode === "cash_separate" ? "Cash Separate" : "Deducted"})
+                  </span>
                   <span className="text-sm font-bold text-neutral-800">
-                    -{formatINR(selectedLoan.processingFee)}
+                    {recordForm.processingFeeMode === "cash_separate"
+                      ? `+${formatINR(feeAmountNum)} Cash`
+                      : `-${formatINR(feeAmountNum)}`}
                   </span>
                 </div>
                 <div className="text-right">
                   <span className="text-emerald-800 font-semibold block">Net Payable</span>
                   <span className="text-base font-extrabold text-emerald-700">
-                    {formatINR(selectedLoan.netDisbursementAmount)}
+                    {formatINR(
+                      recordForm.processingFeeMode === "cash_separate"
+                        ? selectedLoan.sanctionedAmount
+                        : Math.max(0, selectedLoan.sanctionedAmount - feeAmountNum)
+                    )}
                   </span>
                 </div>
+              </div>
+
+              {/* Processing Fee Mode & Editable Fee */}
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3.5 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <Select
+                    label="Processing Fee Collection Mode"
+                    value={recordForm.processingFeeMode}
+                    onChange={(e) => {
+                      const nextMode = e.target.value as "deducted" | "cash_separate";
+                      const nextNet =
+                        nextMode === "cash_separate"
+                          ? selectedLoan.sanctionedAmount
+                          : Math.max(1, selectedLoan.sanctionedAmount - feeAmountNum);
+                      setRecordForm((prev) => ({
+                        ...prev,
+                        processingFeeMode: nextMode,
+                        disbursedAmount: String(nextNet),
+                      }));
+                    }}
+                    options={[
+                      { label: "Deduct from Disbursement", value: "deducted" },
+                      { label: "Collect Separately in Cash (Full Loan Disbursed)", value: "cash_separate" },
+                    ]}
+                  />
+                  <Input
+                    label="Processing Fee (₹, Editable)"
+                    type="number"
+                    min="0"
+                    max={selectedLoan.sanctionedAmount - 1}
+                    value={recordForm.processingFee}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const nextFee = Math.max(0, Math.round(Number(val) || 0));
+                      const nextNet =
+                        recordForm.processingFeeMode === "cash_separate"
+                          ? selectedLoan.sanctionedAmount
+                          : Math.max(1, selectedLoan.sanctionedAmount - nextFee);
+                      setRecordForm((prev) => ({
+                        ...prev,
+                        processingFee: val,
+                        disbursedAmount: String(nextNet),
+                      }));
+                    }}
+                  />
+                </div>
+                {recordForm.processingFeeMode === "cash_separate" && feeAmountNum > 0 && (
+                  <CashDenominationInput
+                    value={feeCashDenominations}
+                    onChange={setFeeCashDenominations}
+                    targetAmount={feeAmountNum}
+                    direction="in"
+                  />
+                )}
               </div>
 
               <Input
