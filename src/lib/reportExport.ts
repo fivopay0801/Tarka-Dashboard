@@ -531,3 +531,66 @@ export async function exportGoldLoanReceiptPdf(
     fileName: `${sanitizePdf(payment.receipt_id)}-${sanitizePdf(loan.loan_number)}-Payment-Receipt.pdf`,
   });
 }
+
+export async function exportGoldLoanReconciliationPdf(
+  loanNo: string,
+  memberName: string,
+  memberId: string,
+  history: Array<{
+    id: number;
+    actor_role: string;
+    reason: string;
+    changed_fields: Record<string, { before: unknown; after: unknown }>;
+    created_at: string;
+  }>
+) {
+  const doc = new jsPDF({ orientation: "landscape" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  doc.setFillColor(21, 58, 138);
+  doc.rect(0, 0, pageWidth, 24, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(16);
+  doc.text("GOLD LOAN RECONCILIATION HISTORY", 14, 16);
+
+  doc.setTextColor(30, 41, 59);
+  doc.setFontSize(10);
+  doc.text(`Loan: ${sanitizePdf(loanNo)}  |  Member: ${sanitizePdf(memberName)} (${sanitizePdf(memberId)})`, 14, 34);
+
+  const rows = history.map((entry) => {
+    const changes = Object.entries(entry.changed_fields)
+      .map(([field, change]) => `${field}: ${String(change.before ?? "—")} -> ${String(change.after ?? "—")}`)
+      .join("\n");
+    return [
+      String(entry.id),
+      formatDateIN(String(entry.created_at).slice(0, 10)),
+      sanitizePdf(entry.actor_role),
+      sanitizePdf(entry.reason),
+      sanitizePdf(changes || "—"),
+    ];
+  });
+
+  autoTable(doc, {
+    startY: 42,
+    head: [["Trail ID", "Date", "Edited By", "Reason", "Before -> After Changes"]],
+    body: rows,
+    styles: { fontSize: 8, cellPadding: 3, overflow: "linebreak", valign: "top" },
+    headStyles: { fillColor: [21, 58, 138], textColor: 255, fontStyle: "bold" },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    margin: { left: 14, right: 14 },
+  });
+
+  const pageCount = doc.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      `Generated on ${new Date().toLocaleString("en-IN")} • Page ${page} of ${pageCount}`,
+      pageWidth - 14,
+      doc.internal.pageSize.getHeight() - 8,
+      { align: "right" }
+    );
+  }
+
+  doc.save(`${sanitizePdf(loanNo)}-Reconciliation-Trails.pdf`);
+}

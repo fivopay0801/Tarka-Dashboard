@@ -26,9 +26,9 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan, type BackendGoldLoanPayment } from "@/services/tarkaApi";
+import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan, type BackendGoldLoanPayment, type GoldLoanReconciliationRecord } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import { exportGoldLoanReceiptPdf } from "@/lib/reportExport";
+import { exportGoldLoanReceiptPdf, exportGoldLoanReconciliationPdf } from "@/lib/reportExport";
 import type {
   CashDenominationsPayload,
   GoldLoanRecord,
@@ -137,7 +137,14 @@ export default function GoldLoanDetailPage() {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [isSavingTerms, setIsSavingTerms] = useState(false);
+  const [isExportingReconciliation, setIsExportingReconciliation] = useState(false);
+  const [reconciliationHistory, setReconciliationHistory] = useState<GoldLoanReconciliationRecord[]>([]);
   const [termsDraft, setTermsDraft] = useState({
+    loanAmount: "0",
+    ornamentType: "",
+    purity: "22K" as "24K" | "22K" | "20K" | "18K",
+    schemeName: "",
+    reconciliationReason: "",
     baseMonthlyRate: "2",
     overdueMonthlyRate: "2.5",
     overdueDaysThreshold: "180",
@@ -195,6 +202,18 @@ export default function GoldLoanDetailPage() {
       cancelled = true;
     };
   }, [isBackendSession, params.id, addToast]);
+
+  useEffect(() => {
+    if (!isBackendSession || !rawLoan) {
+      setReconciliationHistory([]);
+      return;
+    }
+    let cancelled = false;
+    tarkaApi.getGoldLoanReconciliations(rawLoan.id)
+      .then((rows) => { if (!cancelled) setReconciliationHistory(rows); })
+      .catch(() => { if (!cancelled) setReconciliationHistory([]); });
+    return () => { cancelled = true; };
+  }, [isBackendSession, rawLoan?.id]);
 
   const handleReviewLoan = async (status: "active" | "rejected") => {
     if (!isBackendSession || isReviewing) return;
@@ -712,6 +731,11 @@ export default function GoldLoanDetailPage() {
                       icon={<Pencil className="h-3 w-3" />}
                       onClick={() => {
                         setTermsDraft({
+                          loanAmount: String(rawLoan?.loan_amount ?? loan.sanctionedAmount),
+                          ornamentType: rawLoan?.ornament_type || loan.ornamentSummary,
+                          purity: (rawLoan?.purity === "24K" || rawLoan?.purity === "22K" || rawLoan?.purity === "20K" || rawLoan?.purity === "18K") ? rawLoan.purity : loan.purity,
+                          schemeName: rawLoan?.scheme_name || "TARKA Flexible Gold Loan",
+                          reconciliationReason: "",
                           baseMonthlyRate: String(rawLoan?.base_monthly_rate ?? monthlyRatePercent),
                           overdueMonthlyRate: String(rawLoan?.overdue_monthly_rate ?? 2.5),
                           overdueDaysThreshold: String(rawLoan?.overdue_days_threshold ?? 180),
@@ -930,6 +954,69 @@ export default function GoldLoanDetailPage() {
                   </span>
                 </li>
               </ul>
+            </Card>
+
+            <Card className="rounded-2xl border-amber-200/80 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-light pb-2">
+                <div>
+                  <h2 className="text-sm font-extrabold text-neutral-900">Reconciliation History</h2>
+                  <p className="mt-0.5 text-[11px] text-neutral-500">Applied-loan changes and audit trail</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge variant="warning">{reconciliationHistory.length} Edit{reconciliationHistory.length === 1 ? "" : "s"}</Badge>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={reconciliationHistory.length === 0 || isExportingReconciliation}
+                    loading={isExportingReconciliation}
+                    icon={<Download className="h-3.5 w-3.5" />}
+                    onClick={async () => {
+                      setIsExportingReconciliation(true);
+                      try {
+                        await exportGoldLoanReconciliationPdf(
+                          loan.loanNo,
+                          loan.memberName,
+                          loan.memberId,
+                          reconciliationHistory
+                        );
+                        addToast({ type: "success", message: "Reconciliation trail exported" });
+                      } catch (error) {
+                        addToast({
+                          type: "error",
+                          message: error instanceof Error ? error.message : "Could not export reconciliation trail",
+                        });
+                      } finally {
+                        setIsExportingReconciliation(false);
+                      }
+                    }}
+                  >
+                    Export Trail
+                  </Button>
+                </div>
+              </div>
+
+              {reconciliationHistory.length === 0 ? (
+                <p className="py-2 text-xs text-neutral-500">No reconciliation edits recorded.</p>
+              ) : (
+                <div className="max-h-80 space-y-2 overflow-y-auto">
+                  {reconciliationHistory.map((entry) => (
+                    <div key={entry.id} className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/40 p-3 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-bold text-neutral-900">Edited by {entry.actor_role}</span>
+                        <span className="shrink-0 text-neutral-500">{formatDateIN(String(entry.created_at).slice(0, 10))}</span>
+                      </div>
+                      <p className="text-neutral-700"><span className="font-bold">Reason:</span> {entry.reason}</p>
+                      <div className="space-y-1">
+                        {Object.entries(entry.changed_fields).map(([field, change]) => (
+                          <p key={field} className="text-neutral-600">
+                            <span className="font-mono font-bold text-primary-700">{field}</span>: {String(change.before ?? "—")} → {String(change.after ?? "—")}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           </div>
 
@@ -1237,7 +1324,17 @@ export default function GoldLoanDetailPage() {
               if (!rawLoan || isSavingTerms) return;
               setIsSavingTerms(true);
               try {
+                if (termsDraft.reconciliationReason.trim().length < 10) {
+                  addToast({ type: "error", message: "Enter a reconciliation reason of at least 10 characters" });
+                  setIsSavingTerms(false);
+                  return;
+                }
                 const updated = await tarkaApi.updateGoldLoanTerms(rawLoan.id, {
+                  reason: termsDraft.reconciliationReason.trim(),
+                  loan_amount: loan.disbursementStatus !== "disbursed" ? Number(termsDraft.loanAmount) : undefined,
+                  ornament_type: termsDraft.ornamentType.trim(),
+                  purity: termsDraft.purity,
+                  scheme_name: termsDraft.schemeName.trim(),
                   base_monthly_rate: Number(termsDraft.baseMonthlyRate),
                   overdue_monthly_rate: Number(termsDraft.overdueMonthlyRate),
                   overdue_days_threshold: Number(termsDraft.overdueDaysThreshold),
@@ -1251,6 +1348,12 @@ export default function GoldLoanDetailPage() {
                   visit_slot: termsDraft.visitSlot.trim() || null,
                 });
                 setRawLoan(updated);
+                try {
+                  const history = await tarkaApi.getGoldLoanReconciliations(updated.id);
+                  setReconciliationHistory(history);
+                } catch {
+                  // The details screen will still refresh through the page state effect.
+                }
                 setLoan({
                   ...mapBackendGoldLoan(updated),
                   minPrincipalRule: minPrincipalConfig,
@@ -1268,6 +1371,34 @@ export default function GoldLoanDetailPage() {
             }}
             className="grid grid-cols-1 sm:grid-cols-2 gap-4"
           >
+            <Input
+              label="Sanctioned Loan Amount (₹)"
+              type="number"
+              min="1"
+              disabled={loan.disbursementStatus === "disbursed"}
+              value={termsDraft.loanAmount}
+              onChange={(e) => setTermsDraft({ ...termsDraft, loanAmount: e.target.value })}
+              helperText={loan.disbursementStatus === "disbursed" ? "Locked after disbursement" : undefined}
+              required
+            />
+            <Input
+              label="Ornament / Collateral Description"
+              value={termsDraft.ornamentType}
+              onChange={(e) => setTermsDraft({ ...termsDraft, ornamentType: e.target.value })}
+              required
+            />
+            <Select
+              label="Gold Purity"
+              value={termsDraft.purity}
+              onChange={(e) => setTermsDraft({ ...termsDraft, purity: e.target.value as "24K" | "22K" | "20K" | "18K" })}
+              options={[{ label: "24K", value: "24K" }, { label: "22K", value: "22K" }, { label: "20K", value: "20K" }, { label: "18K", value: "18K" }]}
+            />
+            <Input
+              label="Scheme Name"
+              value={termsDraft.schemeName}
+              onChange={(e) => setTermsDraft({ ...termsDraft, schemeName: e.target.value })}
+              required
+            />
             <Input
               label="Base Monthly Rate (%)"
               type="number"
@@ -1341,7 +1472,36 @@ export default function GoldLoanDetailPage() {
                 { label: "04:30 PM – 05:30 PM", value: "04:30 PM – 05:30 PM" },
               ]}
             />
+            <div className="sm:col-span-2">
+              <Input
+                label="Reconciliation Reason (required)"
+                placeholder="Explain why this applied loan entry is being corrected"
+                value={termsDraft.reconciliationReason}
+                onChange={(e) => setTermsDraft({ ...termsDraft, reconciliationReason: e.target.value })}
+                required
+              />
+            </div>
           </form>
+
+          {reconciliationHistory.length > 0 && (
+            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/40 p-3 space-y-2">
+              <p className="font-extrabold text-amber-950">Edit Audit Trail</p>
+              {reconciliationHistory.slice(0, 5).map((entry) => (
+                <div key={entry.id} className="rounded-lg bg-white border border-amber-200 p-2.5 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <span className="font-bold">Edited by {entry.actor_role}</span>
+                    <span className="text-neutral-500">{formatDateIN(String(entry.created_at).slice(0, 10))}</span>
+                  </div>
+                  <p className="mt-1"><span className="font-bold">Reason:</span> {entry.reason}</p>
+                  {Object.entries(entry.changed_fields).map(([field, change]) => (
+                    <p key={field} className="mt-1 text-neutral-600">
+                      <span className="font-mono font-bold text-primary-700">{field}</span>: {String(change.before ?? "—")} → {String(change.after ?? "—")}
+                    </p>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
         </Modal>
 
         {/* Collect Specific Month EMI Payment Modal */}

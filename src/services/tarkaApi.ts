@@ -907,6 +907,10 @@ export const tarkaApi = {
   getFixedDeposits: () => apiRequest<BackendFixedDeposit[]>("/director/fixed-deposits"),
   getFixedDepositById: (id: string) =>
     apiRequest<BackendFixedDeposit>(`/director/fixed-deposits/${encodeURIComponent(id)}`),
+  getFixedDepositReconciliations: (id: string) =>
+    apiRequest<FdReconciliationRecord[]>(
+      `/director/fixed-deposits/${encodeURIComponent(id)}/reconciliations`
+    ),
   openFixedDeposit: (body: {
     member_id: string | number;
     fd_product_id: number;
@@ -939,6 +943,25 @@ export const tarkaApi = {
       method: "POST",
       body: JSON.stringify(body || {}),
     }),
+  reconcileFixedDeposit: (
+    id: string,
+    body: {
+      reason: string;
+      principal_amount?: number;
+      tenure_months?: number;
+      interest_rate?: number;
+      payout_type?: "maturity" | "monthly" | "both";
+      nominee_name?: string | null;
+      start_date?: string;
+      maturity_date?: string;
+      payment_mode?: string | null;
+      payment_reference?: string | null;
+    }
+  ) =>
+    apiRequest<BackendFixedDeposit>(
+      `/director/fixed-deposits/${encodeURIComponent(id)}/reconcile`,
+      { method: "PATCH", body: JSON.stringify(body) }
+    ),
 
   // Shares
   getShareConfig: () => apiRequest<BackendShareConfig>("/director/share-config"),
@@ -1027,8 +1050,13 @@ export const tarkaApi = {
       processing_fee: number;
       gross_weight_grams: number;
       net_weight_grams: number;
+      loan_amount: number;
+      ornament_type: string;
+      purity: "24K" | "22K" | "20K" | "18K";
+      scheme_name: string;
       visit_date: string | null;
       visit_slot: string | null;
+      reason: string;
     }>
   ) =>
     apiRequest<BackendGoldLoan>(`/director/gold-loans/${encodeURIComponent(String(id))}/terms`, {
@@ -1137,7 +1165,7 @@ export const tarkaApi = {
       processing_fee_mode?: "deducted" | "cash_separate";
       processing_fee_cash_denominations?: CashDenominationsPayload;
       payment_mode: string;
-      transaction_id: string;
+      transaction_id?: string;
       remarks?: string;
       cash_denominations?: CashDenominationsPayload;
       payment_details?: PaymentDetailsPayload;
@@ -1305,4 +1333,32 @@ export const tarkaApi = {
     ),
   fetchNoticePdfBlob: (noticeId: number | string) =>
     fetchAuthorizedPdfBlob(`/director/gold-loans/notices/${encodeURIComponent(String(noticeId))}/pdf`),
+  getGoldLoanReconciliations: (id: string | number) =>
+    apiRequest<GoldLoanReconciliationRecord[]>(
+      `/director/gold-loans/${encodeURIComponent(String(id))}/reconciliations`
+    ),
 };
+
+export interface FdReconciliationRecord {
+  id: number;
+  fixed_deposit_id: number;
+  actor_id: number | null;
+  actor_role: string;
+  reason: string;
+  changed_fields: Record<string, { before: unknown; after: unknown }>;
+  before_values: Record<string, unknown>;
+  after_values: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface GoldLoanReconciliationRecord {
+  id: number;
+  gold_loan_id: number;
+  actor_id: number | null;
+  actor_role: string;
+  reason: string;
+  changed_fields: Record<string, { before: unknown; after: unknown }>;
+  before_values: Record<string, unknown>;
+  after_values: Record<string, unknown>;
+  created_at: string;
+}

@@ -181,7 +181,7 @@ export default function LoanDisbursementPage() {
       });
       return;
     }
-    if (!txnId) {
+    if (recordForm.paymentMode !== "Cash" && !txnId) {
       addToast({ type: "error", message: "Please enter Transaction ID / Reference No" });
       return;
     }
@@ -229,7 +229,7 @@ export default function LoanDisbursementPage() {
               ? feeCashDenominations
               : undefined,
           payment_mode: recordForm.paymentMode,
-          transaction_id: txnId,
+          transaction_id: txnId || undefined,
           remarks: recordForm.remarks.trim() || undefined,
           cash_denominations: recordForm.paymentMode === "Cash" ? cashDenominations : undefined,
           payment_details: mergedDetails,
@@ -270,7 +270,7 @@ export default function LoanDisbursementPage() {
       paidToName: paidTo,
       disbursedAmount: amountNum,
       payoutMethod: recordForm.paymentMode,
-      utrReference: txnId,
+      utrReference: txnId || undefined,
       remarks: recordForm.remarks.trim() || undefined,
       disbursedAt: nowLabel,
       disbursedBy: user?.fullName || "Society Staff",
@@ -661,7 +661,7 @@ export default function LoanDisbursementPage() {
                 disabled={
                   isSaving ||
                   !recordForm.paidToName.trim() ||
-                  !recordForm.transactionId.trim() ||
+                  (recordForm.paymentMode !== "Cash" && !recordForm.transactionId.trim()) ||
                   (Number(recordForm.disbursedAmount) || 0) <= 0 ||
                   !isDisbPaymentValid ||
                   !isFeeDenomsValid
@@ -788,11 +788,11 @@ export default function LoanDisbursementPage() {
               </div>
 
               <Input
-                label="Transaction ID / UTR / Voucher Reference *"
-                placeholder="e.g. UTR123456789 or CASH-VCH-042"
+                label={recordForm.paymentMode === "Cash" ? "Transaction ID / Reference (Optional for Cash)" : "Transaction ID / UTR / Voucher Reference *"}
+                placeholder={recordForm.paymentMode === "Cash" ? "Optional for cash payments" : "e.g. UTR123456789 or voucher reference"}
                 value={recordForm.transactionId}
                 onChange={(e) => setRecordForm({ ...recordForm, transactionId: e.target.value })}
-                required
+                required={recordForm.paymentMode !== "Cash"}
               />
 
               <Input

@@ -41,7 +41,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { exportFdCertificatePdf } from "@/lib/reportExport";
-import { mapBackendFd, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
+import { mapBackendFd, tarkaApi, type BackendTrendPoint, type FdReconciliationRecord } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type {
   CashDenominationsPayload,
@@ -112,6 +112,19 @@ export default function DepositsPage() {
     createEmptyPaymentDetails
   );
   const [isClosing, setIsClosing] = useState(false);
+  const [isReconcileOpen, setIsReconcileOpen] = useState(false);
+  const [isReconciling, setIsReconciling] = useState(false);
+  const [reconciliationHistory, setReconciliationHistory] = useState<FdReconciliationRecord[]>([]);
+  const [reconcileReason, setReconcileReason] = useState("");
+  const [reconcileDraft, setReconcileDraft] = useState({
+    principalAmount: "",
+    interestRate: "",
+    tenureMonths: "",
+    payoutType: "maturity" as "maturity" | "monthly" | "both",
+    startDate: "",
+    maturityDate: "",
+    nomineeName: "",
+  });
 
   useEffect(() => {
     if (!isBackendSession) {
@@ -144,11 +157,37 @@ export default function DepositsPage() {
 
   const canManageDeposits = can("deposits:create");
 
+  useEffect(() => {
+    if (!isBackendSession || !detailFd) {
+      setReconciliationHistory([]);
+      return;
+    }
+    let cancelled = false;
+    tarkaApi.getFixedDepositReconciliations(detailFd.id)
+      .then((rows) => { if (!cancelled) setReconciliationHistory(rows); })
+      .catch(() => { if (!cancelled) setReconciliationHistory([]); });
+    return () => { cancelled = true; };
+  }, [detailFd?.id, isBackendSession]);
+
   const openCloseModal = (row: FixedDepositRecord) => {
     setClosingFd(row);
     setClosurePaymentMode("Bank Transfer");
     setClosureDenominations(createEmptyDenominations());
     setClosurePaymentDetails(createEmptyPaymentDetails());
+  };
+
+  const openReconcileModal = (row: FixedDepositRecord) => {
+    setReconcileDraft({
+      principalAmount: String(row.principal),
+      interestRate: String(row.interestRatePA),
+      tenureMonths: String(row.tenureMonths),
+      payoutType: row.payoutType || "maturity",
+      startDate: row.startDate.slice(0, 10),
+      maturityDate: row.maturityDate.slice(0, 10),
+      nomineeName: row.nomineeName || "",
+    });
+    setReconcileReason("");
+    setIsReconcileOpen(true);
   };
 
   const activeClosurePreview = useMemo(
@@ -220,6 +259,38 @@ export default function DepositsPage() {
       });
     } finally {
       setIsClosing(false);
+    }
+  };
+
+  const handleReconcileFd = async () => {
+    if (!detailFd || isReconciling) return;
+    if (reconcileReason.trim().length < 10) {
+      addToast({ type: "error", message: "Enter a reconciliation reason of at least 10 characters" });
+      return;
+    }
+
+    setIsReconciling(true);
+    try {
+      const updated = await tarkaApi.reconcileFixedDeposit(detailFd.id, {
+        reason: reconcileReason.trim(),
+        principal_amount: Number(reconcileDraft.principalAmount),
+        interest_rate: Number(reconcileDraft.interestRate),
+        tenure_months: Number(reconcileDraft.tenureMonths),
+        payout_type: reconcileDraft.payoutType,
+        start_date: reconcileDraft.startDate,
+        maturity_date: reconcileDraft.maturityDate,
+        nominee_name: reconcileDraft.nomineeName.trim() || null,
+      });
+      const mapped = mapBackendFd(updated);
+      setDeposits((prev) => prev.map((row) => (row.id === mapped.id ? mapped : row)));
+      setDetailFd(mapped);
+      setIsReconcileOpen(false);
+      setReconciliationHistory(await tarkaApi.getFixedDepositReconciliations(mapped.id));
+      addToast({ type: "success", message: `FD ${mapped.fdNumber} reconciliation saved` });
+    } catch (err) {
+      addToast({ type: "error", message: err instanceof Error ? err.message : "Failed to reconcile FD" });
+    } finally {
+      setIsReconciling(false);
     }
   };
 
@@ -461,6 +532,11 @@ export default function DepositsPage() {
                   Close FD
                 </Button>
               )}
+              {detailFd && canManageDeposits && (
+                <Button variant="outline" onClick={() => openReconcileModal(detailFd)}>
+                  Edit / Reconcile
+                </Button>
+              )}
             </>
           }
         >
@@ -574,6 +650,28 @@ export default function DepositsPage() {
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+
+              {reconciliationHistory.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 space-y-2">
+                  <p className="font-extrabold text-amber-950">Reconciliation Audit Trail</p>
+                  {reconciliationHistory.map((entry) => (
+                    <div key={entry.id} className="rounded-lg bg-white border border-amber-200 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-neutral-900">Edited by {entry.actor_role}</span>
+                        <span className="text-neutral-500">{formatDateIN(String(entry.created_at).slice(0, 10))}</span>
+                      </div>
+                      <p className="mt-1 text-neutral-700"><span className="font-bold">Reason:</span> {entry.reason}</p>
+                      <div className="mt-2 space-y-1">
+                        {Object.entries(entry.changed_fields).map(([field, change]) => (
+                          <p key={field} className="text-neutral-600">
+                            <span className="font-mono font-bold text-primary-700">{field}</span>: {String(change.before ?? "—")} → {String(change.after ?? "—")}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -694,6 +792,37 @@ export default function DepositsPage() {
               />
             </div>
           )}
+        </Modal>
+
+        {/* Reconcile FD Modal */}
+        <Modal
+          isOpen={isReconcileOpen}
+          onClose={() => { if (!isReconciling) setIsReconcileOpen(false); }}
+          title={detailFd ? `Reconcile FD — ${detailFd.fdNumber}` : "Reconcile FD"}
+          subtitle="Correct inaccurate entries and retain a mandatory audit record"
+          icon={<ShieldCheck className="h-5 w-5" />}
+          size="lg"
+          footer={
+            <>
+              <Button variant="outline" disabled={isReconciling} onClick={() => setIsReconcileOpen(false)}>Cancel</Button>
+              <Button variant="primary" loading={isReconciling} onClick={handleReconcileFd}>Save Reconciliation</Button>
+            </>
+          }
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input label="Principal Amount" type="number" value={reconcileDraft.principalAmount} onChange={(e) => setReconcileDraft((p) => ({ ...p, principalAmount: e.target.value }))} />
+            <Input label="Interest Rate (P.A.)" type="number" value={reconcileDraft.interestRate} onChange={(e) => setReconcileDraft((p) => ({ ...p, interestRate: e.target.value }))} />
+            <Input label="Tenure (Months)" type="number" value={reconcileDraft.tenureMonths} onChange={(e) => setReconcileDraft((p) => ({ ...p, tenureMonths: e.target.value }))} />
+            <Select label="Payout Type" value={reconcileDraft.payoutType} onChange={(e) => setReconcileDraft((p) => ({ ...p, payoutType: e.target.value as "maturity" | "monthly" | "both" }))} options={[{ label: "Maturity", value: "maturity" }, { label: "Monthly", value: "monthly" }, { label: "Both", value: "both" }]} />
+            <Input label="Start Date" type="date" value={reconcileDraft.startDate} onChange={(e) => setReconcileDraft((p) => ({ ...p, startDate: e.target.value }))} />
+            <Input label="Maturity Date" type="date" value={reconcileDraft.maturityDate} onChange={(e) => setReconcileDraft((p) => ({ ...p, maturityDate: e.target.value }))} />
+            <div className="sm:col-span-2">
+              <Input label="Nominee Name" value={reconcileDraft.nomineeName} onChange={(e) => setReconcileDraft((p) => ({ ...p, nomineeName: e.target.value }))} />
+            </div>
+            <div className="sm:col-span-2">
+              <Input label="Reconciliation Reason (required)" placeholder="Explain why this entry is being corrected" value={reconcileReason} onChange={(e) => setReconcileReason(e.target.value)} />
+            </div>
+          </div>
         </Modal>
       </div>
     </DashboardLayout>
