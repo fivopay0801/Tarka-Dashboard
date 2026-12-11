@@ -72,8 +72,12 @@ export default function LoginPage() {
         <div className="absolute -left-24 -bottom-24 w-80 h-80 rounded-full bg-white/5 pointer-events-none" />
 
         <div className="relative space-y-8">
-          <div className="inline-flex items-center rounded-2xl bg-white px-5 py-3 shadow-lg">
-            <TarkaLogo className="rounded-xl" />
+          <div className="inline-flex items-center">
+            <img
+              src="/images/tarka-logo-white.png"
+              alt="Tarka Urban Co-op Credit Society Ltd."
+              className="h-20 w-auto max-w-full object-contain select-none"
+            />
           </div>
 
           <div className="space-y-3 max-w-xl">

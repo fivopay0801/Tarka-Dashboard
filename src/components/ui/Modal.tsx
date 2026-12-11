@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ModalSelectSearchContext } from "./Select";
 
 export interface ModalProps {
   isOpen: boolean;
@@ -58,7 +59,7 @@ export function Modal({
     >
       <div
         className={cn(
-          "bg-white rounded-2xl shadow-2xl border border-neutral-200/90 border-t-4 border-t-primary-700 w-full overflow-hidden",
+          "bg-white rounded-2xl shadow-2xl border border-neutral-200/90 border-t-4 border-t-primary-700 w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden",
           sizeClasses[size]
         )}
         onClick={(e) => e.stopPropagation()}
@@ -86,9 +87,13 @@ export function Modal({
             </button>
           </div>
         )}
-        <div className="px-6 py-5 max-h-[82vh] overflow-y-auto">{children}</div>
+        <div className="px-5 py-5 sm:px-6 min-h-0 flex-1 overflow-y-auto">
+          <ModalSelectSearchContext.Provider value>
+            {children}
+          </ModalSelectSearchContext.Provider>
+        </div>
         {footer && (
-          <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-neutral-200/80 bg-neutral-50/80">
+          <div className="flex shrink-0 items-center justify-end gap-3 px-5 py-3.5 sm:px-6 border-t border-neutral-200/80 bg-neutral-50/90">
             {footer}
           </div>
         )}

@@ -25,6 +25,7 @@ import {
   PieChart as PieChartIcon,
   ShieldCheck,
   Sparkles,
+  TrendingDown,
   TrendingUp,
   UserCheck,
   Users,
@@ -47,6 +48,7 @@ interface SparklineKpi {
   title: string;
   value: string;
   trend: string;
+  trendDirection: "up" | "down" | "flat" | "unavailable";
   cardClass: string;
   iconBgClass: string;
   strokeColor: string;
@@ -54,6 +56,38 @@ interface SparklineKpi {
   sparkPath: string;
   icon: React.ReactNode;
 }
+
+const buildSparkPath = (current: number, previous: number) => {
+  const change = previous === 0 ? (current === 0 ? 0 : 0.2) : (current - previous) / Math.abs(previous);
+  const boundedChange = Math.max(-0.2, Math.min(0.2, change));
+  const endY = 14 - (boundedChange / 0.2) * 9;
+  return `M2 14 C20 14, 50 ${endY.toFixed(1)}, 70 ${endY.toFixed(1)}`;
+};
+
+const getMonthOverMonthTrend = (current: number, previous?: number) => {
+  if (previous === undefined || !Number.isFinite(previous)) {
+    return {
+      label: "—",
+      direction: "unavailable" as const,
+      sparkPath: buildSparkPath(current, current),
+    };
+  }
+
+  if (previous === 0) {
+    return {
+      label: current === 0 ? "0.0%" : "New",
+      direction: current > 0 ? "up" as const : "flat" as const,
+      sparkPath: buildSparkPath(current, previous),
+    };
+  }
+
+  const change = ((current - previous) / Math.abs(previous)) * 100;
+  return {
+    label: `${change > 0 ? "+" : ""}${change.toFixed(1)}%`,
+    direction: change > 0 ? "up" as const : change < 0 ? "down" as const : "flat" as const,
+    sparkPath: buildSparkPath(current, previous),
+  };
+};
 
 export default function DashboardPage() {
   const { isBackendSession } = useAuth();
@@ -130,67 +164,85 @@ export default function DashboardPage() {
     { name: t("dashboard.shareCapital", "Share Capital"), value: shareTotal || 1, share: pct(shareTotal), color: "#0B8A3E", amount: formatINR(shareTotal) },
   ];
 
-  const totalMembersDisplay = (overview?.stats.totalMembers ?? liveCustomers.length).toLocaleString("en-IN");
-  const activeMembersDisplay = (
-    overview?.stats.activeMembers ?? liveCustomers.filter((c) => c.accountStatus === "Active").length
-  ).toLocaleString("en-IN");
+  const totalMembersCount = overview?.stats.totalMembers ?? liveCustomers.length;
+  const activeMembersCount =
+    overview?.stats.activeMembers ?? liveCustomers.filter((c) => c.accountStatus === "Active").length;
+  const totalMembersDisplay = totalMembersCount.toLocaleString("en-IN");
+  const activeMembersDisplay = activeMembersCount.toLocaleString("en-IN");
 
   const liveTotals = overview ? overview.stats : null;
+  const previousMonthStats = overview?.previousMonthStats;
+  const totalMembersTrend = getMonthOverMonthTrend(
+    totalMembersCount,
+    previousMonthStats?.totalMembers
+  );
+  const activeMembersTrend = getMonthOverMonthTrend(
+    activeMembersCount,
+    previousMonthStats?.activeMembers
+  );
+  const fdCorpusTrend = getMonthOverMonthTrend(fdTotal, previousMonthStats?.fdCorpus);
+  const goldLoanBookTrend = getMonthOverMonthTrend(goldTotal, previousMonthStats?.goldLoanBook);
+  const shareCapitalTrend = getMonthOverMonthTrend(shareTotal, previousMonthStats?.shareCapital);
 
   const kpiCards: SparklineKpi[] = [
     {
       title: t("dashboard.totalMembers", "Total Members"),
       value: totalMembersDisplay,
-      trend: "6.2%",
+      trend: totalMembersTrend.label,
+      trendDirection: totalMembersTrend.direction,
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
       iconBgClass: "bg-blue-100 text-blue-700",
       strokeColor: "#1D5BF2",
       fillColor: "#DBEAFE",
-      sparkPath: "M2 24 C14 21, 22 14, 34 16 C46 18, 56 8, 70 5",
+      sparkPath: totalMembersTrend.sparkPath,
       icon: <Users className="h-4 w-4" />,
     },
     {
       title: t("dashboard.activeMembers", "Active Members"),
       value: activeMembersDisplay,
-      trend: "6.4%",
+      trend: activeMembersTrend.label,
+      trendDirection: activeMembersTrend.direction,
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconBgClass: "bg-emerald-100 text-emerald-700",
       strokeColor: "#0B8A3E",
       fillColor: "#D1FAE5",
-      sparkPath: "M2 24 C16 20, 24 22, 36 14 C48 9, 58 10, 70 4",
+      sparkPath: activeMembersTrend.sparkPath,
       icon: <UserCheck className="h-4 w-4" />,
     },
     {
       title: t("dashboard.fdCorpus", "FD Corpus"),
       value: formatINR(liveTotals?.fdCorpus ?? 0),
-      trend: "8.1%",
+      trend: fdCorpusTrend.label,
+      trendDirection: fdCorpusTrend.direction,
       cardClass: "bg-linear-to-br from-violet-50 via-white to-violet-50/70 border-violet-200/80",
       iconBgClass: "bg-violet-100 text-violet-700",
       strokeColor: "#7C3AED",
       fillColor: "#EDE9FE",
-      sparkPath: "M2 23 C14 22, 24 17, 36 15 C48 13, 58 6, 70 4",
+      sparkPath: fdCorpusTrend.sparkPath,
       icon: <Landmark className="h-4 w-4" />,
     },
     {
       title: t("dashboard.goldLoanBook", "Gold Loan Book"),
       value: formatINR(liveTotals?.goldLoanBook ?? 0),
-      trend: "5.7%",
+      trend: goldLoanBookTrend.label,
+      trendDirection: goldLoanBookTrend.direction,
       cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80",
       iconBgClass: "bg-amber-100 text-amber-700",
       strokeColor: "#E67E17",
       fillColor: "#FEF3C7",
-      sparkPath: "M2 24 C14 19, 24 13, 36 16 C48 19, 58 9, 70 6",
+      sparkPath: goldLoanBookTrend.sparkPath,
       icon: <Coins className="h-4 w-4" />,
     },
     {
       title: t("dashboard.shareCapital", "Share Capital"),
       value: formatINR(liveTotals?.shareCapital ?? 0),
-      trend: "4.3%",
+      trend: shareCapitalTrend.label,
+      trendDirection: shareCapitalTrend.direction,
       cardClass: "bg-linear-to-br from-cyan-50 via-white to-teal-50/70 border-cyan-200/80",
       iconBgClass: "bg-cyan-100 text-cyan-700",
       strokeColor: "#0891B2",
       fillColor: "#CFFAFE",
-      sparkPath: "M2 23 C16 22, 26 16, 38 14 C50 11, 60 8, 70 5",
+      sparkPath: shareCapitalTrend.sparkPath,
       icon: <PieChartIcon className="h-4 w-4" />,
     },
   ];
@@ -285,8 +337,17 @@ export default function DashboardPage() {
                   <p className="text-2xl font-extrabold text-neutral-900 tracking-tight leading-none">
                     {card.value}
                   </p>
-                  <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-success-600">
-                    <TrendingUp className="h-3 w-3 shrink-0" />
+                  <p
+                    className={`mt-2 inline-flex items-center gap-1 text-[11px] font-bold ${
+                      card.trendDirection === "up"
+                        ? "text-success-600"
+                        : card.trendDirection === "down"
+                        ? "text-error-600"
+                        : "text-neutral-500"
+                    }`}
+                  >
+                    {card.trendDirection === "up" && <TrendingUp className="h-3 w-3 shrink-0" />}
+                    {card.trendDirection === "down" && <TrendingDown className="h-3 w-3 shrink-0" />}
                     <span>{card.trend}</span>
                     <span className="font-medium text-neutral-500">
                       {t("dashboard.vsLastMonth", "vs last month")}

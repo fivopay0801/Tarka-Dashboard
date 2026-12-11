@@ -1,0 +1,765 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Banknote,
+  BookOpen,
+  CheckCircle2,
+  Clock3,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  RefreshCw,
+  ShieldAlert,
+  Wallet,
+} from "lucide-react";
+import DashboardLayout from "@/components/layout/DashboardLayout";
+import {
+  Breadcrumbs,
+  Button,
+  CashDenominationInput,
+  createEmptyDenominations,
+  Input,
+  useToast,
+} from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
+import {
+  exportToCsv,
+  exportToExcel,
+  exportToPdf,
+  type ExportColumn,
+} from "@/lib/reportExport";
+import { formatDateIN, formatINR } from "@/lib/utils";
+import { tarkaApi, type BackendCashDeskState } from "@/services/tarkaApi";
+import type { CashDenominationsPayload } from "@/types";
+
+const cardClass =
+  "rounded-2xl border border-neutral-200/80 bg-white p-5 shadow-xs";
+
+export default function CashDeskPage() {
+  const { user, can, isBackendSession } = useAuth();
+  const { addToast } = useToast();
+  const [desk, setDesk] = useState<BackendCashDeskState | null>(null);
+  const [openingCount, setOpeningCount] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [closingCount, setClosingCount] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
+  const [openingReason, setOpeningReason] = useState("");
+  const [closingReason, setClosingReason] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const canOpenDesk = can("cash_desk:open");
+  const canCloseDesk = can("cash_desk:close");
+  const canApproveVariance = can("cash_desk:approve");
+
+  const loadDesk = useCallback(async () => {
+    if (!isBackendSession) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      setDesk(await tarkaApi.getCashDesk());
+    } catch (error) {
+      addToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Failed to load Cash Desk",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [addToast, isBackendSession]);
+
+  useEffect(() => {
+    void loadDesk();
+  }, [loadDesk]);
+
+  const previousClose = desk?.previous_closed_session?.closing_cash_amount ?? null;
+  const openingVariance =
+    previousClose === null ? 0 : openingCount.total - Number(previousClose);
+  const openingNeedsReason = previousClose === null || openingVariance !== 0;
+  const expectedClosing = desk?.summary.expected_closing_amount ?? null;
+  const closingVariance =
+    expectedClosing === null ? 0 : closingCount.total - Number(expectedClosing);
+  const closingNeedsReason = expectedClosing !== null && closingVariance !== 0;
+  const session = desk?.session || null;
+  const isOpen = session?.status === "open";
+  const isPendingReview = session?.status === "pending_review";
+  const isClosed = session?.status === "closed";
+  const canOpen = !session && canOpenDesk && isBackendSession;
+  const openingActionBlocked =
+    openingNeedsReason && openingReason.trim().length < 10;
+  const closingActionBlocked =
+    closingNeedsReason && closingReason.trim().length < 10;
+
+  const buildCashActivityExport = () => {
+    if (!desk) return null;
+
+    const denominations = desk.denomination_summary.denominations;
+    const columns: ExportColumn[] = [
+      { header: "Date", key: "date" },
+      { header: "Branch", key: "branch" },
+      { header: "Record Type", key: "record_type" },
+      { header: "Voucher", key: "voucher_no" },
+      { header: "Account Head", key: "account_head" },
+      { header: "Ledger Category", key: "ledger_category" },
+      { header: "Particulars", key: "particulars" },
+      { header: "Payment Mode", key: "payment_mode" },
+      { header: "Cash Collected (₹)", key: "cash_collected" },
+      { header: "Cash Disbursed (₹)", key: "cash_disbursed" },
+      ...denominations.flatMap((denomination) => [
+        { header: `₹${denomination} Collected (count)`, key: `collected_${denomination}` },
+        { header: `₹${denomination} Disbursed (count)`, key: `disbursed_${denomination}` },
+      ]),
+    ];
+
+    const totalsRow: Record<string, string | number> = {
+      date: desk.business_date,
+      branch: desk.branch,
+      record_type: "Daily denomination totals",
+      particulars: "Collected and disbursed counts for today's cash movements",
+      cash_collected: desk.summary.cash_received,
+      cash_disbursed: desk.summary.cash_paid_out,
+    };
+    for (const denomination of denominations) {
+      const key = String(denomination);
+      totalsRow[`collected_${denomination}`] =
+        desk.denomination_summary.in_counts[key] || 0;
+      totalsRow[`disbursed_${denomination}`] =
+        desk.denomination_summary.out_counts[key] || 0;
+    }
+
+    const activityRows = desk.entries.map((entry) => {
+      const row: Record<string, string | number> = {
+        date: entry.entry_date,
+        branch: entry.branch,
+        record_type: "Cash movement",
+        voucher_no: entry.voucher_no,
+        account_head: entry.account_head,
+        ledger_category: entry.ledger_category.replaceAll("_", " "),
+        particulars: entry.particulars,
+        payment_mode: entry.payment_mode || "Cash",
+        cash_collected: entry.type === "Credit" ? entry.cash_amount : "",
+        cash_disbursed: entry.type === "Debit" ? entry.cash_amount : "",
+      };
+
+      for (const denomination of denominations) {
+        const count = entry.cash_denominations?.notes?.[String(denomination)] || 0;
+        row[`collected_${denomination}`] = entry.type === "Credit" ? count : 0;
+        row[`disbursed_${denomination}`] = entry.type === "Debit" ? count : 0;
+      }
+      return row;
+    });
+
+    const pdfColumns: ExportColumn[] = [
+      { header: "Date", key: "date" },
+      { header: "Voucher", key: "voucher_no" },
+      { header: "Account / Book", key: "account" },
+      { header: "Particulars", key: "particulars" },
+      { header: "Mode", key: "payment_mode" },
+      { header: "Collected (₹)", key: "cash_collected" },
+      { header: "Disbursed (₹)", key: "cash_disbursed" },
+      { header: "Denomination counts", key: "denomination_counts" },
+    ];
+
+    const pdfRows = [
+      {
+        date: desk.business_date,
+        voucher_no: "Daily totals",
+        account: desk.branch,
+        particulars: "Today's denomination-backed cash activity",
+        payment_mode: "",
+        cash_collected: desk.summary.cash_received,
+        cash_disbursed: desk.summary.cash_paid_out,
+        denomination_counts: denominations
+          .map((denomination) => {
+            const key = String(denomination);
+            return `₹${denomination}: collected ${desk.denomination_summary.in_counts[key] || 0}, disbursed ${desk.denomination_summary.out_counts[key] || 0}`;
+          })
+          .join("; "),
+      },
+      ...desk.entries.map((entry) => {
+        const counts = entry.cash_denominations?.notes || {};
+        const denominationCounts = denominations
+          .map((denomination) => {
+            const count = counts[String(denomination)] || 0;
+            return count > 0 ? `₹${denomination} x ${count}` : null;
+          })
+          .filter((item): item is string => item !== null)
+          .join("; ");
+
+        return {
+          date: entry.entry_date,
+          voucher_no: entry.voucher_no,
+          account: `${entry.account_head} / ${entry.ledger_category.replaceAll("_", " ")}`,
+          particulars: entry.particulars,
+          payment_mode: entry.payment_mode || "Cash",
+          cash_collected: entry.type === "Credit" ? entry.cash_amount : "",
+          cash_disbursed: entry.type === "Debit" ? entry.cash_amount : "",
+          denomination_counts: denominationCounts || "No denomination data",
+        };
+      }),
+    ];
+
+    return {
+      filename: `cash-desk-${desk.business_date}`,
+      columns,
+      rows: [totalsRow, ...activityRows],
+      pdfColumns,
+      pdfRows,
+    };
+  };
+
+  const handleExportCashActivityCsv = () => {
+    const report = buildCashActivityExport();
+    if (report) exportToCsv(report.filename, report.columns, report.rows);
+  };
+
+  const handleExportCashActivityExcel = () => {
+    const report = buildCashActivityExport();
+    if (report) exportToExcel(report.filename, "Cash Activity", report.columns, report.rows);
+  };
+
+  const handleExportCashActivityPdf = async () => {
+    const report = buildCashActivityExport();
+    if (report) {
+      await exportToPdf(
+        report.filename,
+        `Cash Activity - ${desk?.business_date}`,
+        report.pdfColumns,
+        report.pdfRows
+      );
+    }
+  };
+
+  const movementCards = useMemo(
+    () => [
+      {
+        label: "Opening Cash",
+        value: session ? Number(session.opening_cash_amount) : null,
+        icon: <Wallet className="h-4 w-4" />,
+        tone: "text-blue-700 bg-blue-50",
+      },
+      {
+        label: "Cash Received",
+        value: desk?.summary.cash_received ?? 0,
+        icon: <ArrowDownLeft className="h-4 w-4" />,
+        tone: "text-emerald-700 bg-emerald-50",
+      },
+      {
+        label: "Cash Paid Out",
+        value: desk?.summary.cash_paid_out ?? 0,
+        icon: <ArrowUpRight className="h-4 w-4" />,
+        tone: "text-amber-700 bg-amber-50",
+      },
+      {
+        label: "Expected Drawer Cash",
+        value: expectedClosing,
+        icon: <Banknote className="h-4 w-4" />,
+        tone: "text-violet-700 bg-violet-50",
+      },
+    ],
+    [desk?.summary.cash_paid_out, desk?.summary.cash_received, expectedClosing, session]
+  );
+
+  const handleOpen = async () => {
+    if (saving || openingActionBlocked) return;
+    setSaving(true);
+    try {
+      const state = await tarkaApi.openCashDesk({
+        opening_cash_denominations: openingCount,
+        opening_reason: openingNeedsReason ? openingReason.trim() : undefined,
+      });
+      setDesk(state);
+      setOpeningCount(createEmptyDenominations());
+      setOpeningReason("");
+      addToast({ type: "success", message: "Cash Desk opened for today" });
+    } catch (error) {
+      addToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Could not open Cash Desk",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClose = async () => {
+    if (saving || closingActionBlocked) return;
+    setSaving(true);
+    try {
+      const state = await tarkaApi.closeCashDesk({
+        closing_cash_denominations: closingCount,
+        closing_reason: closingNeedsReason ? closingReason.trim() : undefined,
+      });
+      setDesk(state);
+      setClosingCount(createEmptyDenominations());
+      setClosingReason("");
+      addToast({
+        type: "success",
+        message:
+          state.session?.status === "pending_review"
+            ? "Cash Desk closed and sent for approval"
+            : "Cash Desk closed successfully",
+      });
+    } catch (error) {
+      addToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Could not close Cash Desk",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleApprove = async () => {
+    if (!session || saving) return;
+    setSaving(true);
+    try {
+      setDesk(await tarkaApi.approveCashDeskClose(session.id));
+      addToast({ type: "success", message: "Cash variance approved" });
+    } catch (error) {
+      addToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Could not approve cash variance",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-6">
+        <section className="rounded-2xl bg-linear-to-r from-[#0A2463] via-[#1340A8] to-[#1D5BF2] p-6 text-white shadow-stripe">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-2">
+              <Breadcrumbs
+                items={[
+                  { label: "Dashboard", href: "/dashboard" },
+                  { label: "Ledger", href: "/ledger" },
+                  { label: "Cash Desk" },
+                ]}
+              />
+              <h1 className="text-2xl font-extrabold">Cash Desk</h1>
+              <p className="max-w-2xl text-sm text-blue-100">
+                Count the physical drawer at opening and closing. Cash transactions across
+                loans, shares, FDs, and vouchers appear here automatically from the ledger.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                className="border border-white/25 bg-white/15 text-white hover:bg-white/25"
+                icon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => void loadDesk()}
+                loading={loading}
+              >
+                Refresh
+              </Button>
+              <Link
+                href="/ledger"
+                className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/25 bg-white px-3 text-xs font-bold text-primary-800 hover:bg-blue-50"
+              >
+                <BookOpen className="h-4 w-4" />
+                Open Ledger
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {!isBackendSession && (
+          <div className={`${cardClass} flex items-start gap-3 border-amber-200 bg-amber-50`}>
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+            <p className="text-sm text-amber-900">
+              Cash Desk requires a live backend session. Sign in with your staff account to
+              manage the branch drawer.
+            </p>
+          </div>
+        )}
+
+        {isBackendSession && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                  Branch
+                </p>
+                <p className="text-lg font-extrabold text-neutral-900">
+                  {desk?.branch || user?.branchName || "Your branch"}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-xs font-bold text-neutral-700">
+                <Clock3 className="h-3.5 w-3.5 text-primary-600" />
+                {desk?.business_date ? formatDateIN(desk.business_date) : "Loading business date"}
+              </div>
+            </div>
+
+            {loading && !desk ? (
+              <div className={`${cardClass} text-sm text-neutral-500`}>Loading branch cash activity…</div>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {movementCards.map((card) => (
+                    <div key={card.label} className={cardClass}>
+                      <div className="flex items-center gap-2">
+                        <span className={`flex h-8 w-8 items-center justify-center rounded-xl ${card.tone}`}>
+                          {card.icon}
+                        </span>
+                        <span className="text-xs font-bold text-neutral-600">{card.label}</span>
+                      </div>
+                      <p className="mt-3 text-xl font-extrabold text-neutral-900">
+                        {card.value === null ? "—" : formatINR(card.value)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {isOpen && (
+                  <section className={`${cardClass} space-y-4`}>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-extrabold text-neutral-900">
+                          Close today&apos;s drawer
+                        </h2>
+                        <p className="mt-1 text-xs text-neutral-500">
+                          Count physical cash. Expected cash is calculated from opening balance
+                          plus/minus cash-backed ledger activity.
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+                        Session open
+                      </span>
+                    </div>
+                    <CashDenominationInput
+                      value={closingCount}
+                      onChange={setClosingCount}
+                      targetAmount={expectedClosing ?? 0}
+                      direction="in"
+                      allowZeroTarget
+                      heading="Closing drawer count"
+                      helperText="Count every note and coin physically present in the drawer."
+                    />
+                    {closingNeedsReason && (
+                      <Input
+                        label="Explain the cash difference (required)"
+                        value={closingReason}
+                        onChange={(event) => setClosingReason(event.target.value)}
+                        placeholder="At least 10 characters; this will be visible to an approver"
+                        helperText={
+                          closingReason.trim().length < 10
+                            ? `${10 - closingReason.trim().length} more characters required`
+                            : "Reason will be saved for audit."
+                        }
+                        error={
+                          closingReason.trim().length > 0 && closingReason.trim().length < 10
+                            ? "Please enter at least 10 characters."
+                            : undefined
+                        }
+                        required
+                      />
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <p
+                        className={`text-xs font-semibold ${
+                          closingVariance === 0 ? "text-emerald-700" : "text-amber-800"
+                        }`}
+                      >
+                        {closingVariance === 0
+                          ? "Count matches expected drawer cash."
+                          : `Counted cash differs by ${formatINR(Math.abs(closingVariance))}. An authorized approver must review it.`}
+                      </p>
+                      {canCloseDesk && (
+                        <Button
+                          onClick={() => void handleClose()}
+                          loading={saving}
+                          disabled={closingActionBlocked}
+                          icon={<CheckCircle2 className="h-4 w-4" />}
+                        >
+                          Close Cash Desk
+                        </Button>
+                      )}
+                    </div>
+                  </section>
+                )}
+
+                <section className={`${cardClass} overflow-hidden p-0`}>
+                  <div className="border-b border-neutral-100 px-5 py-4">
+                    <h2 className="font-extrabold text-neutral-900">
+                      Denominations collected and disbursed
+                    </h2>
+                    <p className="mt-0.5 text-xs text-neutral-500">
+                      Physical note and coin counts from today&apos;s cash-backed ledger
+                      movements. Each transaction is counted once.
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[560px] text-left text-sm">
+                      <thead className="bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500">
+                        <tr>
+                          <th className="px-5 py-3 font-bold">Denomination</th>
+                          <th className="px-5 py-3 text-right font-bold">Collected</th>
+                          <th className="px-5 py-3 text-right font-bold">Disbursed</th>
+                          <th className="px-5 py-3 text-right font-bold">Net in Drawer</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-100">
+                        {(desk?.denomination_summary.denominations || []).map((denomination) => {
+                          const key = String(denomination);
+                          const collected =
+                            desk?.denomination_summary.in_counts[key] || 0;
+                          const disbursed =
+                            desk?.denomination_summary.out_counts[key] || 0;
+                          const net = desk?.denomination_summary.net_counts[key] || 0;
+                          return (
+                            <tr key={denomination}>
+                              <td className="px-5 py-2.5 font-semibold text-neutral-800">
+                                ₹{denomination.toLocaleString("en-IN")}
+                              </td>
+                              <td className="px-5 py-2.5 text-right font-semibold text-emerald-700">
+                                {collected}
+                              </td>
+                              <td className="px-5 py-2.5 text-right font-semibold text-amber-800">
+                                {disbursed}
+                              </td>
+                              <td className="px-5 py-2.5 text-right font-extrabold text-neutral-900">
+                                {net > 0 ? `+${net}` : net}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                {isPendingReview && session && (
+                  <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <h2 className="font-extrabold text-amber-950">Cash variance needs review</h2>
+                        <p className="mt-1 text-sm text-amber-900">
+                          Expected {formatINR(Number(session.expected_closing_amount || 0))}; counted{" "}
+                          {formatINR(Number(session.closing_cash_amount || 0))}; difference{" "}
+                          {formatINR(Math.abs(Number(session.closing_variance || 0)))}.
+                        </p>
+                        {session.closing_reason && (
+                          <p className="mt-2 text-xs text-amber-900">
+                            Closing note: {session.closing_reason}
+                          </p>
+                        )}
+                      </div>
+                      {canApproveVariance && (
+                        <Button onClick={() => void handleApprove()} loading={saving}>
+                          Approve &amp; close session
+                        </Button>
+                      )}
+                    </div>
+                  </section>
+                )}
+
+                {isClosed && session && (
+                  <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="font-extrabold text-emerald-950">Cash Desk closed</h2>
+                        <p className="mt-1 text-sm text-emerald-900">
+                          Counted {formatINR(Number(session.closing_cash_amount || 0))} against
+                          expected {formatINR(Number(session.expected_closing_amount || 0))}.
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-emerald-800">
+                        {session.closed_at
+                          ? `Closed ${new Date(session.closed_at).toLocaleTimeString("en-IN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}`
+                          : "Closed"}
+                      </span>
+                    </div>
+                  </section>
+                )}
+
+                {canOpen && (
+                  <section className={`${cardClass} space-y-4`}>
+                    <div>
+                      <h2 className="text-base font-extrabold text-neutral-900">
+                        Open today&apos;s Cash Desk
+                      </h2>
+                      <p className="mt-1 text-xs text-neutral-500">
+                        Count the drawer before taking or paying out cash. Today&apos;s cash
+                        transactions will then be linked to this session.
+                      </p>
+                    </div>
+                    {previousClose !== null && (
+                      <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-950">
+                        Previous approved closing balance:{" "}
+                        <strong>{formatINR(Number(previousClose))}</strong>
+                      </div>
+                    )}
+                    <CashDenominationInput
+                      value={openingCount}
+                      onChange={setOpeningCount}
+                      targetAmount={0}
+                      showTargetCash={false}
+                      heading="Opening drawer count"
+                      helperText="Count every note and coin available at the start of this session."
+                    />
+                    {openingNeedsReason && (
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold text-amber-900">
+                          {previousClose === null
+                            ? "A role with Cash Desk opening permission must establish the first balance."
+                            : `Opening count differs from the previous close by ${formatINR(
+                                Math.abs(openingVariance)
+                              )}. A role with Cash Desk opening permission must establish this balance.`}
+                        </p>
+                        <Input
+                          label="Opening balance reason (required)"
+                          value={openingReason}
+                          onChange={(event) => setOpeningReason(event.target.value)}
+                          placeholder="At least 10 characters"
+                          helperText={
+                            openingReason.trim().length < 10
+                              ? `${10 - openingReason.trim().length} more characters required`
+                              : "Reason will be saved for audit."
+                          }
+                          error={
+                            openingReason.trim().length > 0 && openingReason.trim().length < 10
+                              ? "Please enter at least 10 characters."
+                              : undefined
+                          }
+                          required
+                        />
+                      </div>
+                    )}
+                    {canOpenDesk && (
+                      <div className="flex justify-end">
+                        <Button
+                          onClick={() => void handleOpen()}
+                          loading={saving}
+                          disabled={openingActionBlocked}
+                        >
+                          Open Cash Desk
+                        </Button>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {!session && !canOpenDesk && (
+                  <div className={cardClass}>
+                    <p className="text-sm text-neutral-600">
+                      No Cash Desk session is open. Your role does not have permission to open
+                      it; ask the director to update access in the RBAC matrix.
+                    </p>
+                  </div>
+                )}
+
+                <section className={`${cardClass} overflow-hidden p-0`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-5 py-4">
+                    <div>
+                      <h2 className="font-extrabold text-neutral-900">Today&apos;s cash activity</h2>
+                      <p className="mt-0.5 text-xs text-neutral-500">
+                        Denomination-backed cash movements from every ledger category
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-xs font-bold text-neutral-700">
+                        {desk?.entries.length || 0} movements
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon={<FileText className="h-3.5 w-3.5" />}
+                        onClick={() => void handleExportCashActivityPdf()}
+                        disabled={!desk}
+                      >
+                        PDF
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon={<FileSpreadsheet className="h-3.5 w-3.5" />}
+                        onClick={handleExportCashActivityExcel}
+                        disabled={!desk}
+                      >
+                        Excel
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        icon={<Download className="h-3.5 w-3.5" />}
+                        onClick={handleExportCashActivityCsv}
+                        disabled={!desk}
+                      >
+                        CSV
+                      </Button>
+                    </div>
+                  </div>
+                  {!desk?.entries.length ? (
+                    <div className="px-5 py-10 text-center">
+                      <Banknote className="mx-auto h-8 w-8 text-neutral-300" />
+                      <p className="mt-2 text-sm font-bold text-neutral-700">No cash movements yet</p>
+                      <p className="mt-1 text-xs text-neutral-500">
+                        Cash loan, FD, share, and voucher entries will show here once posted.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[700px] text-left text-sm">
+                        <thead className="bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500">
+                          <tr>
+                            <th className="px-5 py-3 font-bold">Voucher / Details</th>
+                            <th className="px-5 py-3 font-bold">Book</th>
+                            <th className="px-5 py-3 font-bold">Mode</th>
+                            <th className="px-5 py-3 text-right font-bold">Cash Movement</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-neutral-100">
+                          {desk.entries.map((entry) => (
+                            <tr key={entry.id} className="hover:bg-neutral-50/70">
+                              <td className="px-5 py-3">
+                                <p className="font-bold text-neutral-900">{entry.voucher_no}</p>
+                                <p className="mt-0.5 max-w-md truncate text-xs text-neutral-500">
+                                  {entry.particulars}
+                                </p>
+                              </td>
+                              <td className="px-5 py-3">
+                                <p className="font-semibold text-neutral-800">{entry.account_head}</p>
+                                <p className="mt-0.5 text-xs text-neutral-500">
+                                  {entry.ledger_category.replaceAll("_", " ")}
+                                </p>
+                              </td>
+                              <td className="px-5 py-3 text-xs text-neutral-600">
+                                {entry.payment_mode || "Cash"}
+                              </td>
+                              <td
+                                className={`px-5 py-3 text-right font-extrabold ${
+                                  entry.type === "Credit" ? "text-emerald-700" : "text-amber-800"
+                                }`}
+                              >
+                                {entry.type === "Credit" ? "+" : "−"}
+                                {formatINR(entry.cash_amount)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </DashboardLayout>
+  );
+}

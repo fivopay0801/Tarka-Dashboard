@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Download, FileText, Image as ImageIcon, Pencil, Percent, Send, ShieldCheck, UploadCloud, Wallet, XCircle } from "lucide-react";
+import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Download, FileText, Image as ImageIcon, Pencil, Percent, Plus, Send, ShieldCheck, UploadCloud, Wallet, XCircle } from "lucide-react";
 import SendLoanNoticeModal, { type NoticeTargetLoan } from "@/components/loans/SendLoanNoticeModal";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
@@ -26,12 +26,14 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan, type BackendGoldLoanPayment, type GoldLoanReconciliationRecord } from "@/services/tarkaApi";
+import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan, type BackendGoldLoanPayment, type BackendGoldLoanPaySummary, type GoldLoanReconciliationRecord } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import { exportGoldLoanReceiptPdf, exportGoldLoanReconciliationPdf } from "@/lib/reportExport";
 import type {
   CashDenominationsPayload,
   GoldLoanRecord,
+  GoldLoanTopUpRecord,
+  GoldLoanTopUpSummary,
   LoanNoticeRecord,
   PaymentDetailsPayload,
   PaymentMode,
@@ -106,9 +108,24 @@ function buildBackendSchedule(gl: BackendGoldLoan, mapped: GoldLoanRecord): Inst
   return [...paidRows, ...upcomingRows];
 }
 
+function applyTopUpCycleDate(
+  mapped: GoldLoanRecord,
+  topups: GoldLoanTopUpRecord[]
+): GoldLoanRecord {
+  const latestDisbursementDate = topups.reduce<string | null>((latest, topup) => {
+    const date = topup.status === "disbursed" ? topup.disbursed_at?.slice(0, 10) : null;
+    if (!date || Number.isNaN(Date.parse(date))) return latest;
+    return !latest || date > latest ? date : latest;
+  }, null);
+
+  if (!latestDisbursementDate) return mapped;
+  const nextDueDate = addMonthsIso(latestDisbursementDate, 1).iso;
+  return nextDueDate > mapped.nextDueDate ? { ...mapped, nextDueDate } : mapped;
+}
+
 export default function GoldLoanDetailPage() {
   const params = useParams<{ id: string }>();
-  const { isBackendSession } = useAuth();
+  const { isBackendSession, user } = useAuth();
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [loan, setLoan] = useState<GoldLoanRecord | null>(null);
@@ -121,7 +138,11 @@ export default function GoldLoanDetailPage() {
   const [outstandingPrincipal, setOutstandingPrincipal] = useState(0);
   const [schedule, setSchedule] = useState<InstallmentRow[]>([]);
   const [selectedRow, setSelectedRow] = useState<InstallmentRow | null>(null);
+  const [paymentSummary, setPaymentSummary] = useState<BackendGoldLoanPaySummary | null>(null);
   const [paymentMode, setPaymentMode] = useState<"only_interest" | "interest_plus_principal">("only_interest");
+  const [isInterestWaiverEnabled, setIsInterestWaiverEnabled] = useState(false);
+  const [interestWaiverRateInput, setInterestWaiverRateInput] = useState("2.25");
+  const [interestWaiverReason, setInterestWaiverReason] = useState("");
   const [principalInput, setPrincipalInput] = useState("500");
   const [collectionMethod, setCollectionMethod] = useState<PaymentMode>("Cash");
   const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(
@@ -133,6 +154,12 @@ export default function GoldLoanDetailPage() {
   const [notices, setNotices] = useState<LoanNoticeRecord[]>([]);
   const [noticeTarget, setNoticeTarget] = useState<NoticeTargetLoan | null>(null);
   const [downloadingNoticeId, setDownloadingNoticeId] = useState<number | null>(null);
+  const [topupSummary, setTopupSummary] = useState<GoldLoanTopUpSummary | null>(null);
+  const [topups, setTopups] = useState<GoldLoanTopUpRecord[]>([]);
+  const [isTopupModalOpen, setIsTopupModalOpen] = useState(false);
+  const [topupAmountInput, setTopupAmountInput] = useState("");
+  const [isSubmittingTopup, setIsSubmittingTopup] = useState(false);
+  const [reviewingTopupId, setReviewingTopupId] = useState<number | null>(null);
   const [downloadingReceiptId, setDownloadingReceiptId] = useState<string | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isTermsOpen, setIsTermsOpen] = useState(false);
@@ -148,6 +175,8 @@ export default function GoldLoanDetailPage() {
     baseMonthlyRate: "2",
     overdueMonthlyRate: "2.5",
     overdueDaysThreshold: "180",
+    secondOverdueMonthlyRate: "3",
+    secondOverdueDaysThreshold: "365",
     processingFee: "0",
     grossWeightGrams: "0",
     netWeightGrams: "0",
@@ -186,6 +215,21 @@ export default function GoldLoanDetailPage() {
             if (!cancelled) setNotices(rows || []);
           })
           .catch(() => {});
+        if (gl.disbursement_status === "disbursed") {
+          Promise.all([
+            tarkaApi.getGoldLoanTopUpSummary(gl.id).catch(() => null),
+            tarkaApi.getGoldLoanTopUps(gl.id).catch(() => []),
+          ]).then(([summary, list]) => {
+            if (cancelled) return;
+            if (summary) setTopupSummary(summary);
+            const loanWithTopUpCycle = applyTopUpCycleDate(mapped, list || []);
+            setTopups(list || []);
+            if (loanWithTopUpCycle !== mapped) {
+              setLoan(loanWithTopUpCycle);
+              setSchedule(buildBackendSchedule(gl, loanWithTopUpCycle));
+            }
+          });
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -249,22 +293,91 @@ export default function GoldLoanDetailPage() {
   const interestRatePA = loan?.interestRatePA ?? 24;
   const sanctionedAmount = loan?.sanctionedAmount ?? 0;
   const monthlyRatePercent = Number((interestRatePA / 12).toFixed(2));
-  const currentMonthlyInterest = Math.round(outstandingPrincipal * (interestRatePA / 12 / 100));
+  const appliedMonthlyRatePercent = Number(
+    rawLoan?.effective_monthly_rate ??
+      (rawLoan?.is_overdue
+        ? rawLoan.overdue_monthly_rate
+        : rawLoan?.base_monthly_rate ?? monthlyRatePercent)
+  );
+  const paymentEffectiveRate = Number(
+    paymentSummary?.effective_monthly_rate ??
+      rawLoan?.effective_monthly_rate ??
+      appliedMonthlyRatePercent
+  );
+  const paymentBaseRate = Number(
+    paymentSummary?.base_monthly_rate ?? rawLoan?.base_monthly_rate ?? monthlyRatePercent
+  );
+  const paymentMonthsDue = Number(paymentSummary?.months_due ?? rawLoan?.months_due ?? 0);
+  const paymentOutstandingPrincipal = Number(
+    paymentSummary?.outstanding_principal ?? outstandingPrincipal
+  );
+  const paymentCarryforward = Number(
+    paymentSummary?.accrued_interest_carryforward ??
+      rawLoan?.accrued_interest_carryforward ??
+      0
+  );
+  const canApplyInterestWaiver =
+    isBackendSession && ["admin", "branch_manager", "cashier"].includes(user?.role ?? "");
+  const paymentIsOverdue = paymentSummary?.is_overdue ?? rawLoan?.is_overdue ?? false;
+  const waiverRate = Number(interestWaiverRateInput);
+  const interestDueForCollection = selectedRow?.interestDue ?? 0;
+  const nonCycleInterestDue = Math.min(
+    interestDueForCollection,
+    Math.round(paymentCarryforward)
+  );
+  const waivedCycleInterest =
+    paymentMonthsDue > 0
+      ? Math.round((paymentOutstandingPrincipal * waiverRate * paymentMonthsDue) / 100)
+      : 0;
+  const waivedInterestDue = Math.round(nonCycleInterestDue + waivedCycleInterest);
+  const interestWaivedAmount = Math.max(0, interestDueForCollection - waivedInterestDue);
+  const isWaiverRateValid =
+    canApplyInterestWaiver &&
+    paymentIsOverdue &&
+    Number.isFinite(waiverRate) &&
+    Math.abs(waiverRate * 100 - Math.round(waiverRate * 100)) < 1e-8 &&
+    waiverRate >= paymentBaseRate &&
+    waiverRate < paymentEffectiveRate &&
+    interestWaivedAmount > 0;
+  const interestAmountToCollect = isInterestWaiverEnabled
+    ? waivedInterestDue
+    : interestDueForCollection;
+  const isWaiverFormValid =
+    !isInterestWaiverEnabled ||
+    (isWaiverRateValid && interestWaiverReason.trim().length >= 10);
+  const currentMonthlyInterest = Number(
+    rawLoan?.single_month_interest ??
+      Math.round(outstandingPrincipal * (appliedMonthlyRatePercent / 100))
+  );
+  const appliedRateLabel = rawLoan?.is_overdue ? "Overdue rate" : "Base rate";
   const nextDueRow = schedule.find((r) => r.status === "Due" || r.status === "Overdue") || null;
 
   const principalRepaid = Math.max(0, sanctionedAmount - outstandingPrincipal);
   const repaidPercent =
     sanctionedAmount > 0 ? Math.min(100, Math.round((principalRepaid / sanctionedAmount) * 100)) : 0;
 
+  const closeCollectModal = () => {
+    setSelectedRow(null);
+    setPaymentSummary(null);
+    setIsInterestWaiverEnabled(false);
+    setInterestWaiverRateInput("2.25");
+    setInterestWaiverReason("");
+  };
+
   const openCollectModal = async (row: InstallmentRow) => {
     const initialMode = row.interestDue > 0 ? "only_interest" : "interest_plus_principal";
     setSelectedRow(row);
+    setPaymentSummary(null);
+    setIsInterestWaiverEnabled(false);
+    setInterestWaiverRateInput("2.25");
+    setInterestWaiverReason("");
     setPaymentMode(initialMode);
     setPrincipalInput(String(Math.min(loan?.minPrincipalRule || 500, outstandingPrincipal || 500)));
     setCollectionMethod("Cash");
     if (isBackendSession) {
       try {
         const summary = await tarkaApi.getGoldLoanPaySummary(params.id);
+        setPaymentSummary(summary);
         const liveInterest = Number(summary.interest_due ?? row.interestDue);
         setSelectedRow((prev) =>
           prev
@@ -321,6 +434,14 @@ export default function GoldLoanDetailPage() {
     e.preventDefault();
     if (!selectedRow || !loan || isPaying) return;
 
+    if (!isWaiverFormValid) {
+      addToast({
+        type: "error",
+        message: "Enter a valid waiver rate and a reason of at least 10 characters",
+      });
+      return;
+    }
+
     const minPrincipal = loan.minPrincipalRule || 500;
     let principalAmount = 0;
 
@@ -343,7 +464,7 @@ export default function GoldLoanDetailPage() {
       }
     }
 
-    const totalCollected = selectedRow.interestDue + principalAmount;
+    const totalCollected = interestAmountToCollect + principalAmount;
 
     if (isBackendSession) {
       if (!isPaymentModeValid(collectionMethod, paymentDetails, cashDenominations, totalCollected)) {
@@ -363,6 +484,10 @@ export default function GoldLoanDetailPage() {
           payment_mode: collectionMethod,
           cash_denominations: collectionMethod === "Cash" ? cashDenominations : undefined,
           payment_details: buildPaymentDetailsPayload(collectionMethod, paymentDetails),
+          interest_waiver_rate: isInterestWaiverEnabled ? waiverRate : undefined,
+          interest_waiver_reason: isInterestWaiverEnabled
+            ? interestWaiverReason.trim()
+            : undefined,
         });
         const mapped = mapBackendGoldLoan(res.loan);
         setRawLoan(res.loan);
@@ -371,10 +496,10 @@ export default function GoldLoanDetailPage() {
         setSchedule(buildBackendSchedule(res.loan, mapped));
         setCashDenominations(createEmptyDenominations());
         setPaymentDetails(createEmptyPaymentDetails());
-        setSelectedRow(null);
+        closeCollectModal();
         addToast({
           type: "success",
-          message: `Receipt ${res.payment.receipt_id}: collected ${formatINR(res.payment.total_paid)} (${res.payment.payment_mode})`,
+          message: `Receipt ${res.payment.receipt_id}: collected ${formatINR(res.payment.total_paid)} (${res.payment.payment_mode})${Number(res.payment.interest_waived_amount || 0) > 0 ? ` • Interest waiver ${formatINR(Number(res.payment.interest_waived_amount))}` : ""}`,
         });
       } catch (err) {
         addToast({
@@ -420,7 +545,7 @@ export default function GoldLoanDetailPage() {
 
     setOutstandingPrincipal(nextOutstanding);
     setSchedule(nextSchedule);
-    setSelectedRow(null);
+    closeCollectModal();
     addToast({
       type: "success",
       message: `${selectedRow.month} payment collected: ${formatINR(totalCollected)} (${collectionMethod})`,
@@ -561,19 +686,23 @@ export default function GoldLoanDetailPage() {
       icon: <Wallet className="h-4 w-4" />,
     },
     {
-      label: "Monthly Interest Due",
+      label: "Monthly Interest at Applied Rate",
       value: formatINR(currentMonthlyInterest),
-      sub: `${monthlyRatePercent}% / month (${loan.interestRatePA}% P.A.)`,
+      sub: `${appliedMonthlyRatePercent}% / month • ${appliedRateLabel} (${(appliedMonthlyRatePercent * 12).toFixed(2)}% P.A.)`,
       cardClass: "bg-linear-to-br from-rose-50 via-white to-rose-50/70 border-rose-200/80",
       iconClass: "bg-rose-100 text-rose-700",
       icon: <Percent className="h-4 w-4" />,
     },
     {
-      label: "Next Payment Due",
+      label: rawLoan?.is_overdue ? "Overdue Payment Due" : "Next Payment Due",
       value: nextDueRow ? formatDateIN(nextDueRow.dueDate) : "All Paid",
-      sub: `${paidCount} repayment${paidCount === 1 ? "" : "s"} recorded`,
-      cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
-      iconClass: "bg-emerald-100 text-emerald-700",
+      sub: rawLoan?.is_overdue
+        ? `Overdue rate active • ${Number(rawLoan.days_since_last_payment || 0)} days since payment`
+        : `${paidCount} repayment${paidCount === 1 ? "" : "s"} recorded`,
+      cardClass: rawLoan?.is_overdue
+        ? "bg-linear-to-br from-red-50 via-white to-rose-50/70 border-red-200/80"
+        : "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
+      iconClass: rawLoan?.is_overdue ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700",
       icon: <Calendar className="h-4 w-4" />,
     },
   ];
@@ -666,6 +795,22 @@ export default function GoldLoanDetailPage() {
             </Link>
             {nextDueRow && loan.disbursementStatus === "disbursed" && outstandingPrincipal > 0 && (
               <>
+                {isBackendSession && (
+                  <Button
+                    className="bg-emerald-500 text-white hover:bg-emerald-600 font-bold shadow-sm border border-emerald-300/40"
+                    icon={<Plus className="h-4 w-4" />}
+                    onClick={() => {
+                      setTopupAmountInput(
+                        topupSummary && topupSummary.available_topup >= 1000
+                          ? String(topupSummary.available_topup)
+                          : ""
+                      );
+                      setIsTopupModalOpen(true);
+                    }}
+                  >
+                    Apply for Top-Up
+                  </Button>
+                )}
                 <Button
                   className="bg-rose-600 text-white hover:bg-rose-700 font-bold shadow-sm border border-rose-400/40"
                   icon={<Send className="h-4 w-4" />}
@@ -739,6 +884,8 @@ export default function GoldLoanDetailPage() {
                           baseMonthlyRate: String(rawLoan?.base_monthly_rate ?? monthlyRatePercent),
                           overdueMonthlyRate: String(rawLoan?.overdue_monthly_rate ?? 2.5),
                           overdueDaysThreshold: String(rawLoan?.overdue_days_threshold ?? 180),
+                          secondOverdueMonthlyRate: String(rawLoan?.second_overdue_monthly_rate ?? 3),
+                          secondOverdueDaysThreshold: String(rawLoan?.second_overdue_days_threshold ?? 365),
                           processingFee: String(rawLoan?.processing_fee ?? 0),
                           grossWeightGrams: String(rawLoan?.gross_weight_grams ?? loan.grossWeightGrams),
                           netWeightGrams: String(rawLoan?.net_weight_grams ?? loan.grossWeightGrams),
@@ -774,7 +921,7 @@ export default function GoldLoanDetailPage() {
                     </dd>
                   </div>
                   <div className="p-3 rounded-xl bg-neutral-50 border border-border-light">
-                    <dt className="text-xs text-neutral-500">Interest Rate</dt>
+                    <dt className="text-xs text-neutral-500">Base Interest Rate</dt>
                     <dd className="font-bold text-neutral-900 mt-0.5">
                       {monthlyRatePercent}%/mo ({loan.interestRatePA}% P.A.)
                     </dd>
@@ -787,7 +934,6 @@ export default function GoldLoanDetailPage() {
                       {formatINR(Number(rawLoan?.processing_fee ?? 0))}
                     </dd>
                   </div>
-                  {rawLoan?.is_overdue && <Badge variant="error">2.5%/mo Overdue Active</Badge>}
                 </div>
                 {(rawLoan?.visit_date || rawLoan?.visit_slot) && (
                   <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 flex items-center gap-2.5">
@@ -919,7 +1065,9 @@ export default function GoldLoanDetailPage() {
                   <ShieldCheck className="h-4 w-4 text-amber-700" />
                   <span>Repayment Policy</span>
                 </div>
-                {rawLoan?.is_overdue && <Badge variant="error">Overdue Rate Active</Badge>}
+                {rawLoan?.is_overdue && (
+                  <Badge variant="error">{appliedMonthlyRatePercent}%/mo Penalty Rate Active</Badge>
+                )}
               </div>
               <ul className="space-y-1.5 text-xs text-neutral-700">
                 <li className="flex items-start gap-2">
@@ -931,8 +1079,15 @@ export default function GoldLoanDetailPage() {
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
                   <span>
-                    Overdue rate: <span className="font-bold">{Number(rawLoan?.overdue_monthly_rate ?? 2.5)}%/month</span> if unpaid for{" "}
+                    Penalty tier 1: <span className="font-bold">{Number(rawLoan?.overdue_monthly_rate ?? 2.5)}%/month</span> if unpaid for{" "}
                     <span className="font-bold">{Number(rawLoan?.overdue_days_threshold ?? 180)}+ days</span>
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>
+                    Penalty tier 2: <span className="font-bold">{Number(rawLoan?.second_overdue_monthly_rate ?? 3)}%/month</span> if unpaid for{" "}
+                    <span className="font-bold">{Number(rawLoan?.second_overdue_days_threshold ?? 365)}+ days</span>; applies to all unpaid cycles.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
@@ -947,9 +1102,9 @@ export default function GoldLoanDetailPage() {
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
                   <span>
-                    Next cycle interest on {formatINR(outstandingPrincipal)}:{" "}
+                    Estimated monthly interest on {formatINR(outstandingPrincipal)} at the applied {appliedRateLabel.toLowerCase()} ({appliedMonthlyRatePercent}%/mo):{" "}
                     <span className="font-bold text-primary-700">
-                      {formatINR(rawLoan?.single_month_interest ?? currentMonthlyInterest)}
+                      {formatINR(currentMonthlyInterest)}
                     </span>
                   </span>
                 </li>
@@ -1058,28 +1213,42 @@ export default function GoldLoanDetailPage() {
             {loan.status === "Active" && outstandingPrincipal > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5 text-xs">
                 <div>
-                  <p className="text-neutral-500 font-medium">Current Cycle Interest Due</p>
+                  <p className="text-neutral-500 font-medium">Accrued Interest Due</p>
                   <p className="text-sm font-extrabold text-neutral-900 mt-0.5">
                     {loan.monthlyInterestDue > 0
                       ? formatINR(loan.monthlyInterestDue)
                       : "₹0 (Cycle Paid)"}
                   </p>
+                  {Number(rawLoan?.months_due || 0) > 0 && (
+                    <p className="mt-0.5 text-[11px] text-neutral-500">
+                      {rawLoan?.months_due} month{rawLoan?.months_due === 1 ? "" : "s"} at{" "}
+                      {appliedMonthlyRatePercent}%/mo {rawLoan?.is_overdue ? "overdue rate" : "base rate"}
+                    </p>
+                  )}
                 </div>
                 <div>
-                  <p className="text-neutral-500 font-medium">Next Cycle Interest ({monthlyRatePercent}%/mo)</p>
+                  <p className="text-neutral-500 font-medium">Rate Currently Applied</p>
                   <p className="text-sm font-extrabold text-primary-700 mt-0.5">
-                    {formatINR(rawLoan?.single_month_interest ?? currentMonthlyInterest)}
+                    {appliedMonthlyRatePercent}% / month
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-neutral-500">
+                    {rawLoan?.is_overdue
+                      ? `Overdue rate • Base rate ${Number(rawLoan?.base_monthly_rate ?? monthlyRatePercent)}%/mo`
+                      : "Base interest rate"}
                   </p>
                 </div>
                 <div>
                   <p className="text-neutral-500 font-medium">
-                    {rawLoan?.interest_paid_until ? "Interest Paid Until" : "Next Due Date"}
+                    {rawLoan?.is_overdue ? "Payment Overdue Since" : "Next Due Date"}
                   </p>
                   <p className="text-sm font-extrabold text-neutral-900 mt-0.5">
-                    {rawLoan?.interest_paid_until
-                      ? formatDateIN(String(rawLoan.interest_paid_until).slice(0, 10))
-                      : formatDateIN(loan.nextDueDate)}
+                    {formatDateIN(loan.nextDueDate)}
                   </p>
+                  {rawLoan?.is_overdue && (
+                    <p className="mt-0.5 text-[11px] font-semibold text-red-700">
+                      {Number(rawLoan.days_since_last_payment || 0)} days since last payment
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -1116,6 +1285,24 @@ export default function GoldLoanDetailPage() {
                   render: (v) => (
                     <span className="font-semibold text-amber-700">{formatINR(Number(v))}</span>
                   ),
+                },
+                {
+                  key: "interest_waived_amount",
+                  header: "Interest Waived",
+                  render: (v, row) =>
+                    Number(v) > 0 ? (
+                      <span
+                        className="text-xs font-semibold text-emerald-700"
+                        title={row.interest_waiver_reason || undefined}
+                      >
+                        {formatINR(Number(v))}
+                        <span className="block text-[10px] font-medium">
+                          at {Number(row.applied_monthly_rate)}% / mo
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-neutral-400">—</span>
+                    ),
                 },
                 {
                   key: "principal_paid",
@@ -1164,6 +1351,196 @@ export default function GoldLoanDetailPage() {
             />
           </Card>
         </div>
+
+        {/* Loan Top-Up Facility */}
+        {isBackendSession && loan.disbursementStatus === "disbursed" && topupSummary && (
+          <Card className="rounded-2xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Coins className="h-5 w-5 text-emerald-600" />
+                <div>
+                  <h2 className="text-base font-extrabold text-neutral-900">
+                    Loan Top-Up Facility ({topups.length})
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    Withdraw unused approved limit or reuse repaid principal on this active loan
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="success"
+                disabled={!topupSummary.is_eligible}
+                icon={<Plus className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  setTopupAmountInput(
+                    topupSummary.available_topup >= 1000 ? String(topupSummary.available_topup) : ""
+                  );
+                  setIsTopupModalOpen(true);
+                }}
+              >
+                Apply for Top-Up
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 text-xs">
+              <div>
+                <p className="text-neutral-500">Approved Limit</p>
+                <p className="text-sm font-extrabold text-neutral-900 mt-0.5">
+                  {formatINR(topupSummary.approved_limit)}
+                </p>
+              </div>
+              <div>
+                <p className="text-neutral-500">Effective Limit</p>
+                <p className="text-sm font-extrabold text-neutral-900 mt-0.5">
+                  {formatINR(topupSummary.effective_limit)}
+                </p>
+              </div>
+              <div>
+                <p className="text-neutral-500">Outstanding Principal</p>
+                <p className="text-sm font-extrabold text-neutral-900 mt-0.5">
+                  {formatINR(topupSummary.outstanding_principal)}
+                </p>
+              </div>
+              <div>
+                <p className="text-neutral-500">Pending Reserved</p>
+                <p className="text-sm font-extrabold text-amber-700 mt-0.5">
+                  {formatINR(topupSummary.pending_reserved)}
+                </p>
+              </div>
+              <div>
+                <p className="text-emerald-800 font-semibold">Available Top-Up</p>
+                <p className="text-sm font-extrabold text-emerald-700 mt-0.5">
+                  {formatINR(topupSummary.available_topup)}
+                </p>
+              </div>
+            </div>
+
+            {!topupSummary.is_eligible && topupSummary.block_reason && (
+              <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                {topupSummary.block_reason}
+              </p>
+            )}
+
+            {topups.length > 0 && (
+              <div className="space-y-2.5">
+                {topups.map((tu) => (
+                  <div
+                    key={tu.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-neutral-900">
+                          {tu.topup_number}
+                        </span>
+                        <Badge
+                          variant={
+                            tu.status === "disbursed"
+                              ? "success"
+                              : tu.status === "approved_pending_disbursement"
+                                ? "info"
+                                : tu.status === "rejected"
+                                  ? "error"
+                                  : "warning"
+                          }
+                        >
+                          {tu.status === "approved_pending_disbursement"
+                            ? "Approved — Pending Disbursement"
+                            : tu.status}
+                        </Badge>
+                      </div>
+                      <p className="text-sm font-bold text-neutral-900">
+                        Amount: {formatINR(Number(tu.approved_amount ?? tu.requested_amount))} • Fee:{" "}
+                        {formatINR(Number(tu.processing_fee || 0))}
+                      </p>
+                      <p className="text-[11px] text-neutral-500">
+                        Requested{" "}
+                        {(() => {
+                          const rawDate =
+                            tu.created_at ||
+                            (tu as unknown as { createdAt?: string }).createdAt;
+                          return rawDate ? formatDateIN(String(rawDate).slice(0, 10)) : "—";
+                        })()}
+                        {tu.assigned_cashier_name ? ` • Cashier: ${tu.assigned_cashier_name}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {tu.status === "pending" && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="success"
+                            disabled={reviewingTopupId === tu.id}
+                            onClick={async () => {
+                              setReviewingTopupId(tu.id);
+                              try {
+                                await tarkaApi.reviewGoldLoanTopUp(tu.id, { status: "approved" });
+                                const [summary, list] = await Promise.all([
+                                  tarkaApi.getGoldLoanTopUpSummary(rawLoan!.id),
+                                  tarkaApi.getGoldLoanTopUps(rawLoan!.id),
+                                ]);
+                                setTopupSummary(summary);
+                                setTopups(list);
+                                addToast({
+                                  type: "success",
+                                  message: `Top-Up ${tu.topup_number} approved & assigned to cashier`,
+                                });
+                              } catch (err) {
+                                addToast({
+                                  type: "error",
+                                  message: err instanceof Error ? err.message : "Failed to approve Top-Up",
+                                });
+                              } finally {
+                                setReviewingTopupId(null);
+                              }
+                            }}
+                          >
+                            Approve &amp; Assign Cashier
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={reviewingTopupId === tu.id}
+                            onClick={async () => {
+                              setReviewingTopupId(tu.id);
+                              try {
+                                await tarkaApi.reviewGoldLoanTopUp(tu.id, { status: "rejected" });
+                                const [summary, list] = await Promise.all([
+                                  tarkaApi.getGoldLoanTopUpSummary(rawLoan!.id),
+                                  tarkaApi.getGoldLoanTopUps(rawLoan!.id),
+                                ]);
+                                setTopupSummary(summary);
+                                setTopups(list);
+                                addToast({ type: "info", message: `Top-Up ${tu.topup_number} rejected` });
+                              } catch (err) {
+                                addToast({
+                                  type: "error",
+                                  message: err instanceof Error ? err.message : "Failed to reject Top-Up",
+                                });
+                              } finally {
+                                setReviewingTopupId(null);
+                              }
+                            }}
+                          >
+                            Reject
+                          </Button>
+                        </>
+                      )}
+                      {tu.status === "approved_pending_disbursement" && (
+                        <Link href="/disbursements">
+                          <Button size="sm" variant="outline">
+                            Proceed to Disbursements →
+                          </Button>
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
 
         {/* Issued Loan Notices */}
         {isBackendSession && loan.disbursementStatus === "disbursed" && (
@@ -1296,6 +1673,109 @@ export default function GoldLoanDetailPage() {
           }
         />
 
+        {/* Apply for Top-Up Modal */}
+        <Modal
+          isOpen={isTopupModalOpen}
+          onClose={() => {
+            if (!isSubmittingTopup) setIsTopupModalOpen(false);
+          }}
+          title="Apply for Loan Top-Up"
+          subtitle={`${loan.loanNo} • ${loan.memberName}`}
+          icon={<Coins className="h-5 w-5" />}
+          size="md"
+          footer={
+            <>
+              <Button
+                variant="outline"
+                disabled={isSubmittingTopup}
+                onClick={() => setIsTopupModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="apply-topup-form"
+                variant="success"
+                loading={isSubmittingTopup}
+                disabled={
+                  !topupSummary?.is_eligible ||
+                  Number(topupAmountInput) < 1000 ||
+                  Number(topupAmountInput) > (topupSummary?.available_topup || 0)
+                }
+              >
+                Submit Top-Up Request
+              </Button>
+            </>
+          }
+        >
+          {topupSummary && (
+            <form
+              id="apply-topup-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!rawLoan || isSubmittingTopup) return;
+                setIsSubmittingTopup(true);
+                try {
+                  const created = await tarkaApi.requestGoldLoanTopUp(rawLoan.id, {
+                    requested_amount: Math.round(Number(topupAmountInput)),
+                  });
+                  const [summary, list] = await Promise.all([
+                    tarkaApi.getGoldLoanTopUpSummary(rawLoan.id),
+                    tarkaApi.getGoldLoanTopUps(rawLoan.id),
+                  ]);
+                  setTopupSummary(summary);
+                  setTopups(list);
+                  setIsTopupModalOpen(false);
+                  addToast({
+                    type: "success",
+                    message: `Top-Up ${created.topup_number} submitted for approval`,
+                  });
+                } catch (err) {
+                  addToast({
+                    type: "error",
+                    message: err instanceof Error ? err.message : "Failed to submit Top-Up",
+                  });
+                } finally {
+                  setIsSubmittingTopup(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="text-neutral-500 block">Approved Limit</span>
+                  <strong className="text-sm text-neutral-900">
+                    {formatINR(topupSummary.effective_limit)}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-neutral-500 block">Outstanding</span>
+                  <strong className="text-sm text-neutral-900">
+                    {formatINR(topupSummary.outstanding_principal)}
+                  </strong>
+                </div>
+                <div className="text-right">
+                  <span className="text-emerald-800 font-semibold block">Available Top-Up</span>
+                  <strong className="text-sm text-emerald-700">
+                    {formatINR(topupSummary.available_topup)}
+                  </strong>
+                </div>
+              </div>
+
+              <Input
+                label="Top-Up Amount (₹) *"
+                type="number"
+                min={1000}
+                max={topupSummary.available_topup}
+                value={topupAmountInput}
+                onChange={(e) => setTopupAmountInput(e.target.value)}
+                helperText={`Min ₹1,000 • Max ${formatINR(topupSummary.available_topup)}`}
+                required
+              />
+            </form>
+          )}
+        </Modal>
+
         {/* Edit Gold Loan Terms Modal */}
         <Modal
           isOpen={isTermsOpen}
@@ -1305,7 +1785,7 @@ export default function GoldLoanDetailPage() {
           title="Edit Gold Loan Terms"
           subtitle={`${loan.loanNo} • ${loan.memberName}`}
           icon={<Pencil className="h-5 w-5" />}
-          size="md"
+          size="lg"
           footer={
             <>
               <Button variant="outline" disabled={isSavingTerms} onClick={() => setIsTermsOpen(false)}>
@@ -1338,6 +1818,8 @@ export default function GoldLoanDetailPage() {
                   base_monthly_rate: Number(termsDraft.baseMonthlyRate),
                   overdue_monthly_rate: Number(termsDraft.overdueMonthlyRate),
                   overdue_days_threshold: Number(termsDraft.overdueDaysThreshold),
+                  second_overdue_monthly_rate: Number(termsDraft.secondOverdueMonthlyRate),
+                  second_overdue_days_threshold: Number(termsDraft.secondOverdueDaysThreshold),
                   processing_fee:
                     loan.disbursementStatus !== "disbursed"
                       ? Math.round(Number(termsDraft.processingFee) || 0)
@@ -1369,117 +1851,174 @@ export default function GoldLoanDetailPage() {
                 setIsSavingTerms(false);
               }
             }}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+            className="space-y-5"
           >
-            <Input
-              label="Sanctioned Loan Amount (₹)"
-              type="number"
-              min="1"
-              disabled={loan.disbursementStatus === "disbursed"}
-              value={termsDraft.loanAmount}
-              onChange={(e) => setTermsDraft({ ...termsDraft, loanAmount: e.target.value })}
-              helperText={loan.disbursementStatus === "disbursed" ? "Locked after disbursement" : undefined}
-              required
-            />
-            <Input
-              label="Ornament / Collateral Description"
-              value={termsDraft.ornamentType}
-              onChange={(e) => setTermsDraft({ ...termsDraft, ornamentType: e.target.value })}
-              required
-            />
-            <Select
-              label="Gold Purity"
-              value={termsDraft.purity}
-              onChange={(e) => setTermsDraft({ ...termsDraft, purity: e.target.value as "24K" | "22K" | "20K" | "18K" })}
-              options={[{ label: "24K", value: "24K" }, { label: "22K", value: "22K" }, { label: "20K", value: "20K" }, { label: "18K", value: "18K" }]}
-            />
-            <Input
-              label="Scheme Name"
-              value={termsDraft.schemeName}
-              onChange={(e) => setTermsDraft({ ...termsDraft, schemeName: e.target.value })}
-              required
-            />
-            <Input
-              label="Base Monthly Rate (%)"
-              type="number"
-              step="0.1"
-              min="0.1"
-              value={termsDraft.baseMonthlyRate}
-              onChange={(e) => setTermsDraft({ ...termsDraft, baseMonthlyRate: e.target.value })}
-              required
-            />
-            <Input
-              label="Overdue Rate (% / mo)"
-              type="number"
-              step="0.1"
-              min="0.1"
-              value={termsDraft.overdueMonthlyRate}
-              onChange={(e) => setTermsDraft({ ...termsDraft, overdueMonthlyRate: e.target.value })}
-              required
-            />
-            <Input
-              label="Overdue Threshold (Days)"
-              type="number"
-              min="1"
-              value={termsDraft.overdueDaysThreshold}
-              onChange={(e) => setTermsDraft({ ...termsDraft, overdueDaysThreshold: e.target.value })}
-              required
-            />
-            <Input
-              label="Processing Fee (₹)"
-              type="number"
-              min="0"
-              disabled={loan.disbursementStatus === "disbursed"}
-              value={termsDraft.processingFee}
-              onChange={(e) => setTermsDraft({ ...termsDraft, processingFee: e.target.value })}
-              helperText={loan.disbursementStatus === "disbursed" ? "Locked after disbursement" : undefined}
-            />
-            <Input
-              label="Gross Weight (g)"
-              type="number"
-              step="0.1"
-              min="1"
-              value={termsDraft.grossWeightGrams}
-              onChange={(e) => setTermsDraft({ ...termsDraft, grossWeightGrams: e.target.value })}
-              required
-            />
-            <Input
-              label="Net Weight (g)"
-              type="number"
-              step="0.1"
-              min="1"
-              value={termsDraft.netWeightGrams}
-              onChange={(e) => setTermsDraft({ ...termsDraft, netWeightGrams: e.target.value })}
-              required
-            />
-            <Input
-              label="Branch Visit Date"
-              placeholder="e.g. 2026-12-12 or Tomorrow"
-              value={termsDraft.visitDate}
-              onChange={(e) => setTermsDraft({ ...termsDraft, visitDate: e.target.value })}
-            />
-            <Select
-              label="Branch Visit Slot"
-              value={termsDraft.visitSlot}
-              onChange={(e) => setTermsDraft({ ...termsDraft, visitSlot: e.target.value })}
-              options={[
-                { label: "Not scheduled", value: "" },
-                { label: "10:30 AM – 11:30 AM", value: "10:30 AM – 11:30 AM" },
-                { label: "11:30 AM – 12:30 PM", value: "11:30 AM – 12:30 PM" },
-                { label: "12:30 PM – 01:30 PM", value: "12:30 PM – 01:30 PM" },
-                { label: "02:30 PM – 03:30 PM", value: "02:30 PM – 03:30 PM" },
-                { label: "03:30 PM – 04:30 PM", value: "03:30 PM – 04:30 PM" },
-                { label: "04:30 PM – 05:30 PM", value: "04:30 PM – 05:30 PM" },
-              ]}
-            />
-            <div className="sm:col-span-2">
-              <Input
-                label="Reconciliation Reason (required)"
-                placeholder="Explain why this applied loan entry is being corrected"
+            <section className="space-y-3">
+              <div>
+                <h4 className="text-sm font-bold text-neutral-900">Loan &amp; collateral</h4>
+                <p className="mt-0.5 text-xs text-neutral-500">Sanction, scheme and pledged-gold details.</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl border border-neutral-200 bg-neutral-50/65 p-4">
+                <Input
+                  label="Sanctioned Loan Amount (₹)"
+                  type="number"
+                  min="1"
+                  disabled={loan.disbursementStatus === "disbursed"}
+                  value={termsDraft.loanAmount}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, loanAmount: e.target.value })}
+                  helperText={loan.disbursementStatus === "disbursed" ? "Locked after disbursement" : undefined}
+                  required
+                />
+                <Input
+                  label="Ornament / Collateral Description"
+                  value={termsDraft.ornamentType}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, ornamentType: e.target.value })}
+                  required
+                />
+                <Select
+                  label="Gold Purity"
+                  value={termsDraft.purity}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, purity: e.target.value as "24K" | "22K" | "20K" | "18K" })}
+                  options={[{ label: "24K", value: "24K" }, { label: "22K", value: "22K" }, { label: "20K", value: "20K" }, { label: "18K", value: "18K" }]}
+                />
+                <Input
+                  label="Scheme Name"
+                  value={termsDraft.schemeName}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, schemeName: e.target.value })}
+                  required
+                />
+                <Input
+                  label="Gross Weight (g)"
+                  type="number"
+                  step="0.1"
+                  min="1"
+                  value={termsDraft.grossWeightGrams}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, grossWeightGrams: e.target.value })}
+                  required
+                />
+                <Input
+                  label="Net Weight (g)"
+                  type="number"
+                  step="0.1"
+                  min="1"
+                  value={termsDraft.netWeightGrams}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, netWeightGrams: e.target.value })}
+                  required
+                />
+              </div>
+            </section>
+
+            <section className="space-y-3 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50/75 via-white to-indigo-50/50 p-4">
+              <div>
+                <h4 className="text-sm font-bold text-neutral-900">Repayment &amp; penalty schedule</h4>
+                <p className="mt-0.5 text-xs leading-relaxed text-neutral-600">
+                  The highest reached rate applies to every unpaid cycle. Tier 2 must be higher and start later than Tier 1.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Base Monthly Rate (%)"
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  value={termsDraft.baseMonthlyRate}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, baseMonthlyRate: e.target.value })}
+                  required
+                />
+                <Input
+                  label="Penalty Tier 1 Rate (% / mo)"
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  value={termsDraft.overdueMonthlyRate}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, overdueMonthlyRate: e.target.value })}
+                  required
+                />
+                <Input
+                  label="Penalty Tier 1 Threshold (Days)"
+                  type="number"
+                  min="1"
+                  value={termsDraft.overdueDaysThreshold}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, overdueDaysThreshold: e.target.value })}
+                  required
+                />
+                <Input
+                  label="Penalty Tier 2 Rate (% / mo)"
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  max="30"
+                  value={termsDraft.secondOverdueMonthlyRate}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, secondOverdueMonthlyRate: e.target.value })}
+                  helperText={`Must exceed Tier 1 rate (${termsDraft.overdueMonthlyRate}%/mo).`}
+                  required
+                />
+                <Input
+                  label="Penalty Tier 2 Threshold (Days)"
+                  type="number"
+                  min="1"
+                  value={termsDraft.secondOverdueDaysThreshold}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, secondOverdueDaysThreshold: e.target.value })}
+                  helperText={`Must be greater than ${termsDraft.overdueDaysThreshold} days.`}
+                  required
+                />
+              </div>
+            </section>
+
+            <section className="space-y-3">
+              <div>
+                <h4 className="text-sm font-bold text-neutral-900">Fees &amp; branch visit</h4>
+                <p className="mt-0.5 text-xs text-neutral-500">Optional visit scheduling and fee details.</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl border border-neutral-200 bg-neutral-50/65 p-4">
+                <Input
+                  label="Processing Fee (₹)"
+                  type="number"
+                  min="0"
+                  disabled={loan.disbursementStatus === "disbursed"}
+                  value={termsDraft.processingFee}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, processingFee: e.target.value })}
+                  helperText={loan.disbursementStatus === "disbursed" ? "Locked after disbursement" : undefined}
+                />
+                <Input
+                  label="Branch Visit Date"
+                  placeholder="e.g. 2026-12-12 or Tomorrow"
+                  value={termsDraft.visitDate}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, visitDate: e.target.value })}
+                />
+                <Select
+                  label="Branch Visit Slot"
+                  value={termsDraft.visitSlot}
+                  onChange={(e) => setTermsDraft({ ...termsDraft, visitSlot: e.target.value })}
+                  options={[
+                    { label: "Not scheduled", value: "" },
+                    { label: "10:30 AM – 11:30 AM", value: "10:30 AM – 11:30 AM" },
+                    { label: "11:30 AM – 12:30 PM", value: "11:30 AM – 12:30 PM" },
+                    { label: "12:30 PM – 01:30 PM", value: "12:30 PM – 01:30 PM" },
+                    { label: "02:30 PM – 03:30 PM", value: "02:30 PM – 03:30 PM" },
+                    { label: "03:30 PM – 04:30 PM", value: "03:30 PM – 04:30 PM" },
+                    { label: "04:30 PM – 05:30 PM", value: "04:30 PM – 05:30 PM" },
+                  ]}
+                />
+              </div>
+            </section>
+
+            <div className="space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+              <label htmlFor="gold-loan-reconciliation-reason" className="block text-xs font-semibold text-neutral-800">
+                Reconciliation reason <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                id="gold-loan-reconciliation-reason"
+                rows={3}
+                minLength={10}
+                maxLength={500}
+                placeholder="Explain why these loan terms need correction (minimum 10 characters)"
                 value={termsDraft.reconciliationReason}
                 onChange={(e) => setTermsDraft({ ...termsDraft, reconciliationReason: e.target.value })}
+                className="w-full resize-y rounded-xl border border-amber-200 bg-white px-3.5 py-3 text-sm text-neutral-900 placeholder:text-neutral-400 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
                 required
               />
+              <p className="text-xs text-neutral-500">Required for the audit trail. {termsDraft.reconciliationReason.length}/500 characters.</p>
             </div>
           </form>
 
@@ -1507,14 +2046,14 @@ export default function GoldLoanDetailPage() {
         {/* Collect Specific Month EMI Payment Modal */}
         <Modal
           isOpen={!!selectedRow}
-          onClose={() => setSelectedRow(null)}
+          onClose={closeCollectModal}
           title="Collect Gold Loan Payment"
           subtitle={`${loan.loanNo} • ${loan.memberName} (${loan.memberId})`}
           icon={<Banknote className="h-5 w-5" />}
           size="lg"
           footer={
             <>
-              <Button variant="outline" disabled={isPaying} onClick={() => setSelectedRow(null)}>
+              <Button variant="outline" disabled={isPaying} onClick={closeCollectModal}>
                 Cancel
               </Button>
               <Button
@@ -1528,12 +2067,13 @@ export default function GoldLoanDetailPage() {
                     paymentDetails,
                     cashDenominations,
                     Math.round(
-                      selectedRow.interestDue +
+                      interestAmountToCollect +
                         (paymentMode === "interest_plus_principal"
                           ? Math.max(0, Number(principalInput) || 0)
                           : 0)
                     )
-                  )
+                  ) ||
+                  !isWaiverFormValid
                 }
                 icon={<CheckCircle2 className="h-4 w-4" />}
               >
@@ -1548,9 +2088,15 @@ export default function GoldLoanDetailPage() {
                 <p>
                   <span className="font-bold">Current Cycle Interest Due:</span>{" "}
                   {selectedRow.interestDue > 0
-                    ? `${formatINR(selectedRow.interestDue)} (${monthlyRatePercent}% / month)`
+                    ? `${formatINR(selectedRow.interestDue)} (${paymentEffectiveRate}% / month — ${paymentIsOverdue ? "overdue rate" : "base rate"})`
                     : "₹0 (Current cycle interest already paid)"}
                 </p>
+                {paymentIsOverdue && (
+                  <p>
+                    <span className="font-bold">Original rate for future cycles:</span>{" "}
+                    {paymentBaseRate}% / month
+                  </p>
+                )}
                 <p>
                   <span className="font-bold">Outstanding Principal:</span>{" "}
                   {formatINR(outstandingPrincipal)}
@@ -1572,7 +2118,7 @@ export default function GoldLoanDetailPage() {
                     >
                       <p className="text-sm font-bold">1. Only Interest</p>
                       <p className="text-xs text-neutral-500 mt-0.5">
-                        Pay {formatINR(selectedRow.interestDue)} interest
+                        Pay {formatINR(interestAmountToCollect)} interest
                       </p>
                     </button>
                     <button
@@ -1594,6 +2140,75 @@ export default function GoldLoanDetailPage() {
               ) : (
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-semibold text-emerald-900">
                   Current cycle interest is already paid. Any payment recorded now will directly reduce your Principal balance (min {formatINR(Math.min(loan.minPrincipalRule, outstandingPrincipal))}).
+                </div>
+              )}
+
+              {canApplyInterestWaiver && paymentIsOverdue && selectedRow.interestDue > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-3">
+                  <label className="flex items-start gap-2.5 text-sm font-bold text-neutral-800">
+                    <input
+                      type="checkbox"
+                      checked={isInterestWaiverEnabled}
+                      onChange={(e) => setIsInterestWaiverEnabled(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-amber-600"
+                    />
+                    <span>
+                      Apply a one-time interest waiver
+                      <span className="mt-0.5 block text-xs font-normal text-neutral-600">
+                        Only this collection changes. Billing restarts at the base rate; the normal overdue rule can apply again later.
+                      </span>
+                    </span>
+                  </label>
+                  {isInterestWaiverEnabled && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Input
+                          label="Rate for this collection (% / month)"
+                          type="number"
+                          min={paymentBaseRate}
+                          max={paymentEffectiveRate}
+                          step="0.01"
+                          value={interestWaiverRateInput}
+                          onChange={(e) => setInterestWaiverRateInput(e.target.value)}
+                          helperText={`Choose from ${paymentBaseRate}% up to (but not including) ${paymentEffectiveRate}%.`}
+                          required
+                        />
+                        <Input
+                          label="Waiver reason (required)"
+                          value={interestWaiverReason}
+                          onChange={(e) => setInterestWaiverReason(e.target.value)}
+                          maxLength={500}
+                          helperText="At least 10 characters; saved with the payment audit."
+                          required
+                        />
+                      </div>
+                      <div className="rounded-lg bg-white border border-amber-200 p-3 text-xs space-y-1.5">
+                        <div className="flex justify-between gap-3">
+                          <span className="text-neutral-600">Interest before waiver</span>
+                          <span className="font-semibold">{formatINR(selectedRow.interestDue)}</span>
+                        </div>
+                        <div className="flex justify-between gap-3">
+                          <span className="text-neutral-600">
+                            Interest collected at {interestWaiverRateInput || "—"}% / month
+                          </span>
+                          <span className="font-bold text-neutral-900">
+                            {formatINR(waivedInterestDue)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-3 border-t border-amber-100 pt-1.5">
+                          <span className="font-bold text-emerald-800">Waiver / savings</span>
+                          <span className="font-extrabold text-emerald-800">
+                            {formatINR(interestWaivedAmount)}
+                          </span>
+                        </div>
+                        {!isWaiverRateValid && (
+                          <p className="pt-1 text-red-700">
+                            The selected rate must be below the overdue rate and produce a positive waiver.
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1620,7 +2235,7 @@ export default function GoldLoanDetailPage() {
                 <span className="font-semibold text-neutral-600">Total Payable for {selectedRow.month}</span>
                 <span className="text-base font-extrabold text-primary-700">
                   {formatINR(
-                    selectedRow.interestDue +
+                    interestAmountToCollect +
                       (paymentMode === "interest_plus_principal" ? Math.max(0, Number(principalInput) || 0) : 0)
                   )}
                 </span>
@@ -1633,7 +2248,7 @@ export default function GoldLoanDetailPage() {
                 cashDenominations={cashDenominations}
                 onCashDenominationsChange={setCashDenominations}
                 targetAmount={
-                  selectedRow.interestDue +
+                  interestAmountToCollect +
                   (paymentMode === "interest_plus_principal" ? Math.max(0, Number(principalInput) || 0) : 0)
                 }
                 direction="in"

@@ -178,7 +178,7 @@ export const en = {
     activeLoans: "Active Loans",
     activeLoansSub: "Regular interest accounts",
     overdueInterest: "Overdue Interest",
-    overdueInterestSub: "Requires monthly follow-up",
+    overdueInterestSub: "Total interest due on overdue accounts",
     searchPlaceholder: "Search by loan number, member name, or TUC ID...",
     viewEmi: "View / EMI",
     recordEmi: "Record EMI Payment",

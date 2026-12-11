@@ -501,16 +501,22 @@ export async function exportGoldLoanReceiptPdf(
 ) {
   const memberName = loan.member?.full_name || `Member #${loan.member_id}`;
   const memberId = loan.member?.member_id || String(loan.member_id);
+  const waivedAmount = Number(payment.interest_waived_amount || 0);
+  const waiverStatement =
+    waivedAmount > 0
+      ? ` Interest waiver: Rs. ${waivedAmount.toLocaleString("en-IN")} collected at ${Number(payment.applied_monthly_rate)}% per month; reason: ${payment.interest_waiver_reason || "not provided"}.`
+      : "";
 
   await exportCertificatePdf({
     bannerTitle: "GOLD LOAN PAYMENT RECEIPT",
-    statement: `This receipt confirms that Rs. ${Number(payment.total_paid).toLocaleString("en-IN")} was collected from ${memberName} (${memberId}) against Gold Loan ${loan.loan_number} via ${payment.payment_mode}. Interest received: Rs. ${Number(payment.interest_paid).toLocaleString("en-IN")}; principal received: Rs. ${Number(payment.principal_paid).toLocaleString("en-IN")}; remaining principal after payment: Rs. ${Number(payment.remaining_principal).toLocaleString("en-IN")}.`,
+    statement: `This receipt confirms that Rs. ${Number(payment.total_paid).toLocaleString("en-IN")} was collected from ${memberName} (${memberId}) against Gold Loan ${loan.loan_number} via ${payment.payment_mode}. Interest received: Rs. ${Number(payment.interest_paid).toLocaleString("en-IN")}; principal received: Rs. ${Number(payment.principal_paid).toLocaleString("en-IN")}; remaining principal after payment: Rs. ${Number(payment.remaining_principal).toLocaleString("en-IN")}.${waiverStatement}`,
     tableHeaders: [
       "Receipt ID",
       "Loan No",
       "Member",
       "Payment Date",
       "Interest Paid",
+      "Interest Waived",
       "Principal Paid",
       "Total Collected",
       "Remaining Bal.",
@@ -522,6 +528,7 @@ export async function exportGoldLoanReceiptPdf(
       `${memberName} (${memberId})`,
       formatDateIN(String(payment.created_at).slice(0, 10)),
       `Rs. ${Number(payment.interest_paid).toLocaleString("en-IN")}`,
+      `Rs. ${waivedAmount.toLocaleString("en-IN")}`,
       `Rs. ${Number(payment.principal_paid).toLocaleString("en-IN")}`,
       `Rs. ${Number(payment.total_paid).toLocaleString("en-IN")}`,
       `Rs. ${Number(payment.remaining_principal).toLocaleString("en-IN")}`,

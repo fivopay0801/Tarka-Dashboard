@@ -187,6 +187,12 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       title: t("nav.finance", "Ledger & Reports"),
       items: [
         {
+          label: "Cash Desk",
+          href: "/cash-desk",
+          permission: "cash_desk:view",
+          icon: <Banknote className="h-5 w-5" />,
+        },
+        {
           label: t("nav.ledger", "Ledger"),
           href: "/ledger",
           permission: "ledger:view",

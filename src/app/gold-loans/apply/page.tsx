@@ -505,7 +505,7 @@ export default function ApplyGoldLoanPage() {
                 min="0.1"
                 value={form.baseMonthlyRate}
                 onChange={(e) => setForm({ ...form, baseMonthlyRate: e.target.value })}
-                helperText={`Default: ${baseMonthlyRate}%/mo (${interestRatePA}% P.A.) • Overdue (>180d): ${config?.overdue_monthly_rate ?? 2.5}%/mo`}
+                helperText={`Default: ${baseMonthlyRate}%/mo (${interestRatePA}% P.A.) • Penalty: ${config?.overdue_monthly_rate ?? 2.5}% after ${config?.overdue_days_threshold ?? 180}d, then ${config?.second_overdue_monthly_rate ?? 3}% after ${config?.second_overdue_days_threshold ?? 365}d`}
               />
               <Input
                 label="Processing Fee (₹)"

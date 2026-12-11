@@ -178,7 +178,7 @@ export const hi = {
     activeLoans: "सक्रिय लोन",
     activeLoansSub: "नियमित ब्याज खाते",
     overdueInterest: "बकाया ब्याज",
-    overdueInterestSub: "मासिक फॉलो-अप आवश्यक",
+    overdueInterestSub: "अतिदेय खातों पर कुल देय ब्याज",
     searchPlaceholder: "लोन नंबर, सदस्य नाम या TUC ID से खोजें...",
     viewEmi: "देखें / EMI",
     recordEmi: "EMI भुगतान दर्ज करें",

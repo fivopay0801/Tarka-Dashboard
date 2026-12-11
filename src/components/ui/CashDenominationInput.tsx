@@ -51,6 +51,10 @@ export interface CashDenominationInputProps {
   targetAmount: number;
   direction?: "in" | "out";
   disabled?: boolean;
+  heading?: string;
+  helperText?: string;
+  allowZeroTarget?: boolean;
+  showTargetCash?: boolean;
 }
 
 export function CashDenominationInput({
@@ -59,11 +63,21 @@ export function CashDenominationInput({
   targetAmount,
   direction = "in",
   disabled = false,
+  heading,
+  helperText,
+  allowZeroTarget = false,
+  showTargetCash = true,
 }: CashDenominationInputProps) {
   const roundedTarget = Math.max(0, Math.round(Number(targetAmount) || 0));
   const total = computeDenominationsTotal(value.notes);
   const diff = roundedTarget - total;
-  const isMatched = roundedTarget > 0 && diff === 0;
+  const isMatched =
+    showTargetCash && diff === 0 && (allowZeroTarget || roundedTarget > 0);
+  const footerClass = !showTargetCash
+    ? "bg-emerald-100/70 border-emerald-300 text-emerald-900"
+    : isMatched
+      ? "bg-emerald-100/70 border-emerald-300 text-emerald-900"
+      : "bg-amber-50 border-amber-200 text-amber-900";
 
   const [rows, setRows] = useState<number[]>(() => {
     const nonZero = INR_DENOMINATIONS.filter((d) => Number(value.notes[String(d)] || 0) > 0);
@@ -140,10 +154,10 @@ export function CashDenominationInput({
           </div>
           <div>
             <p className="text-xs font-extrabold text-neutral-900">
-              Branch Cash Denominations ({direction === "in" ? "Cash Received" : "Cash Paid Out"})
+              {heading || `Branch Cash Denominations (${direction === "in" ? "Cash Received" : "Cash Paid Out"})`}
             </p>
             <p className="text-[11px] text-neutral-600">
-              Select note/coin denomination &amp; enter count — recorded in Ledger
+              {helperText || "Select note/coin denomination & enter count — recorded in Ledger"}
             </p>
           </div>
         </div>
@@ -247,22 +261,26 @@ export function CashDenominationInput({
 
       {/* Match Status Footer */}
       <div
-        className={`rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border ${
-          isMatched
-            ? "bg-emerald-100/70 border-emerald-300 text-emerald-900"
-            : "bg-amber-50 border-amber-200 text-amber-900"
-        }`}
+        className={`rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border ${footerClass}`}
       >
         <div className="flex flex-wrap items-center gap-4">
           <span>
-            Denomination Total: <strong className="font-extrabold">{formatINR(total)}</strong>
+            {showTargetCash ? "Denomination Total" : "Opening Cash Count"}:{" "}
+            <strong className="font-extrabold">{formatINR(total)}</strong>
           </span>
-          <span>
-            Target Cash: <strong className="font-extrabold">{formatINR(roundedTarget)}</strong>
-          </span>
+          {showTargetCash && (
+            <span>
+              Target Cash: <strong className="font-extrabold">{formatINR(roundedTarget)}</strong>
+            </span>
+          )}
         </div>
         <span className="inline-flex items-center gap-1 font-extrabold">
-          {isMatched ? (
+          {!showTargetCash ? (
+            <>
+              <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+              Count recorded
+            </>
+          ) : isMatched ? (
             <>
               <CheckCircle2 className="h-4 w-4 text-emerald-700" />
               Matched

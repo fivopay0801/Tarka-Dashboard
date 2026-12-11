@@ -346,9 +346,9 @@ export default function LedgerPage() {
       icon: <ArrowUpRight className="h-4 w-4" />,
     },
     {
-      label: "Overall Society Balance",
+      label: "Net Ledger Movement",
       value: formatINR(Math.abs(consolidated.netBalance)),
-      sub: `${consolidated.netBalance >= 0 ? "Surplus" : "Net Outflow"} • ${dateRangeLabel}`,
+      sub: `${consolidated.netBalance >= 0 ? "Net Inflow" : "Net Outflow"} • not physical cash • ${dateRangeLabel}`,
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/60 border-blue-200/80",
       iconClass: "bg-blue-100 text-primary-700",
       icon: <BookOpen className="h-4 w-4" />,
@@ -374,6 +374,13 @@ export default function LedgerPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/cash-desk"
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/25 bg-white/15 px-3 text-xs font-bold text-white hover:bg-white/25"
+            >
+              <Banknote className="h-4 w-4" />
+              Cash Desk
+            </Link>
             <Button
               size="sm"
               className="bg-white/15 border border-white/25 text-white hover:bg-white/25"

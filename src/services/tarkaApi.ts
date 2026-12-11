@@ -175,6 +175,8 @@ export interface BackendGoldLoanConfig {
   base_monthly_rate: number;
   overdue_monthly_rate: number;
   overdue_days_threshold: number;
+  second_overdue_monthly_rate: number;
+  second_overdue_days_threshold: number;
   min_principal_payment: number;
   processing_fee_percent: number;
   updated_at?: string;
@@ -185,6 +187,8 @@ export interface BackendGoldLoanPayment {
   receipt_id: string;
   total_paid: number;
   interest_paid: number;
+  interest_waived_amount?: number;
+  interest_waiver_reason?: string | null;
   principal_paid: number;
   remaining_principal: number;
   applied_monthly_rate: number;
@@ -223,9 +227,14 @@ export interface BackendGoldLoan {
   base_monthly_rate: number;
   overdue_monthly_rate: number;
   overdue_days_threshold: number;
+  second_overdue_monthly_rate: number;
+  second_overdue_days_threshold: number;
   processing_fee: number;
   monthly_interest_due: number;
+  accrued_interest_carryforward?: number;
   single_month_interest?: number;
+  effective_monthly_rate?: number;
+  months_due?: number;
   interest_paid_until?: string | null;
   next_due_date?: string | null;
   is_overdue?: boolean;
@@ -264,6 +273,8 @@ export interface BackendGoldLoanQuote {
   base_monthly_rate: number;
   overdue_monthly_rate: number;
   overdue_days_threshold: number;
+  second_overdue_monthly_rate: number;
+  second_overdue_days_threshold: number;
   min_principal_payment: number;
   estimated_monthly_interest: number;
 }
@@ -275,10 +286,15 @@ export interface BackendGoldLoanPaySummary {
   disbursement_status: "pending_disbursement" | "assigned_to_cashier" | "disbursed" | null;
   disbursed_at: string | null;
   outstanding_principal: number;
+  accrued_interest_carryforward: number;
   base_monthly_rate: number;
   overdue_monthly_rate: number;
   overdue_days_threshold: number;
+  second_overdue_monthly_rate: number;
+  second_overdue_days_threshold: number;
   interest_due: number;
+  effective_monthly_rate: number;
+  months_due: number;
   applied_monthly_rate: number;
   is_overdue: boolean;
   min_principal_payment: number;
@@ -306,8 +322,11 @@ export interface BackendEmployee {
 }
 
 export interface BackendDisbursementItem {
-  id: number;
+  id: number | string;
   gold_loan_id: number;
+  disbursement_type?: "initial" | "topup";
+  topup_id?: number | null;
+  topup_number?: string | null;
   loan_number: string;
   member_id: string;
   member_db_id: number;
@@ -379,6 +398,47 @@ export interface BackendLedgerResponse {
   denomination_summary?: BackendDenominationSummary;
 }
 
+export interface BackendCashSession {
+  id: number;
+  branch: string;
+  business_date: string;
+  status: "open" | "pending_review" | "closed";
+  opening_cash_denominations: CashDenominationsPayload;
+  opening_cash_amount: number;
+  previous_closing_amount: number | null;
+  opening_variance: number;
+  opening_reason: string | null;
+  opened_by_id: number;
+  opened_by_role: string;
+  opened_at: string;
+  closing_cash_denominations: CashDenominationsPayload | null;
+  closing_cash_amount: number | null;
+  expected_closing_amount: number | null;
+  closing_variance: number | null;
+  closing_reason: string | null;
+  closed_by_id: number | null;
+  closed_by_role: string | null;
+  closed_at: string | null;
+  reviewed_by_id: number | null;
+  reviewed_by_role: string | null;
+  reviewed_at: string | null;
+}
+
+export interface BackendCashDeskState {
+  branch: string;
+  business_date: string;
+  session: BackendCashSession | null;
+  previous_closed_session: BackendCashSession | null;
+  entries: Array<BackendLedgerEntry & { cash_amount: number }>;
+  denomination_summary: BackendDenominationSummary;
+  summary: {
+    cash_received: number;
+    cash_paid_out: number;
+    net_cash_movement: number;
+    expected_closing_amount: number | null;
+  };
+}
+
 export interface BackendPortfolioPoint {
   month: string;
   fdLakhs: number;
@@ -403,6 +463,13 @@ export interface BackendAnalyticsOverview {
     activeGoldLoans: number;
     overdueGoldLoans: number;
     pendingReviewGoldLoans: number;
+  };
+  previousMonthStats?: {
+    totalMembers: number;
+    activeMembers: number;
+    fdCorpus: number;
+    goldLoanBook: number;
+    shareCapital: number;
   };
   portfolioChart: BackendPortfolioPoint[];
 }
@@ -505,7 +572,10 @@ export function mapBackendDisbursement(item: BackendDisbursementItem): LoanDisbu
       : item.approved_by_role || "Society Manager";
 
   return {
-    id: String(item.gold_loan_id || item.id),
+    id: String(item.id),
+    goldLoanId: String(item.gold_loan_id ?? item.id),
+    disbursementType: item.disbursement_type === "topup" ? "topup" : "initial",
+    topupId: item.topup_id ?? null,
     loanNo: item.loan_number,
     memberId: item.member_id,
     memberName: item.member_name,
@@ -770,8 +840,11 @@ export function mapBackendGoldLoan(g: BackendGoldLoan): GoldLoanRecord {
     outstandingPrincipal: Number(g.outstanding_amount),
     interestRatePA: Number((Number(g.base_monthly_rate) * 12).toFixed(2)),
     monthlyInterestDue: Number(g.monthly_interest_due),
+    isOverdue: Boolean(g.is_overdue),
     minPrincipalRule: 500,
-    nextDueDate: baseDate.toISOString().slice(0, 10),
+    nextDueDate: g.next_due_date
+      ? String(g.next_due_date).slice(0, 10)
+      : baseDate.toISOString().slice(0, 10),
     status: statusMap[g.status] || "Pending Review",
     disbursementStatus: g.disbursement_status || null,
     disbursedAt: g.disbursed_at || null,
@@ -992,6 +1065,8 @@ export const tarkaApi = {
     base_monthly_rate?: number;
     overdue_monthly_rate?: number;
     overdue_days_threshold?: number;
+    second_overdue_monthly_rate?: number;
+    second_overdue_days_threshold?: number;
     min_principal_payment?: number;
     processing_fee_percent?: number;
   }) =>
@@ -1031,6 +1106,9 @@ export const tarkaApi = {
           requested_amount: number;
           base_monthly_rate?: number;
           overdue_monthly_rate?: number;
+          overdue_days_threshold?: number;
+          second_overdue_monthly_rate?: number;
+          second_overdue_days_threshold?: number;
           processing_fee?: number;
           visit_date?: string;
           visit_slot?: string;
@@ -1047,6 +1125,8 @@ export const tarkaApi = {
       base_monthly_rate: number;
       overdue_monthly_rate: number;
       overdue_days_threshold: number;
+      second_overdue_monthly_rate: number;
+      second_overdue_days_threshold: number;
       processing_fee: number;
       gross_weight_grams: number;
       net_weight_grams: number;
@@ -1082,6 +1162,8 @@ export const tarkaApi = {
       cash_denominations?: CashDenominationsPayload;
       payment_details?: PaymentDetailsPayload;
       payment_reference?: string;
+      interest_waiver_rate?: number;
+      interest_waiver_reason?: string;
     }
   ) =>
     apiRequest<{ payment: BackendGoldLoanPayment; loan: BackendGoldLoan }>(
@@ -1177,6 +1259,65 @@ export const tarkaApi = {
       body: JSON.stringify(body),
     }),
 
+  recordTopUpDisbursement: (
+    topupId: number | string,
+    body: {
+      paid_to_name: string;
+      disbursed_amount: number;
+      processing_fee?: number;
+      processing_fee_mode?: "deducted" | "cash_separate";
+      processing_fee_cash_denominations?: CashDenominationsPayload;
+      payment_mode: string;
+      transaction_id: string;
+      remarks?: string;
+      cash_denominations?: CashDenominationsPayload;
+      payment_details?: PaymentDetailsPayload;
+      payment_reference?: string;
+    }
+  ) =>
+    apiRequest<import("@/types").GoldLoanTopUpRecord>(
+      `/director/disbursements/topups/${encodeURIComponent(String(topupId))}/record`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
+  getGoldLoanTopUpSummary: (loanId: string | number) =>
+    apiRequest<import("@/types").GoldLoanTopUpSummary>(
+      `/director/gold-loans/${encodeURIComponent(String(loanId))}/topup-summary`
+    ),
+  getGoldLoanTopUps: (loanId: string | number) =>
+    apiRequest<import("@/types").GoldLoanTopUpRecord[]>(
+      `/director/gold-loans/${encodeURIComponent(String(loanId))}/topups`
+    ),
+  requestGoldLoanTopUp: (
+    loanId: string | number,
+    body: { requested_amount: number; processing_fee?: number }
+  ) =>
+    apiRequest<import("@/types").GoldLoanTopUpRecord>(
+      `/director/gold-loans/${encodeURIComponent(String(loanId))}/topup`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
+  reviewGoldLoanTopUp: (
+    topupId: number | string,
+    body: {
+      status: "approved" | "rejected";
+      approved_amount?: number;
+      processing_fee?: number;
+      remarks?: string;
+    }
+  ) =>
+    apiRequest<import("@/types").GoldLoanTopUpRecord>(
+      `/director/gold-loans/topups/${encodeURIComponent(String(topupId))}/review`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }
+    ),
+
   // Ledger
   getLedger: (params?: {
     category?: string;
@@ -1215,6 +1356,33 @@ export const tarkaApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+    getCashDesk: (branch?: string) => {
+      const qs = branch ? `?branch=${encodeURIComponent(branch)}` : "";
+      return apiRequest<BackendCashDeskState>(`/ledger/cash-desk${qs}`);
+    },
+    openCashDesk: (body: {
+      branch?: string;
+      opening_cash_denominations: CashDenominationsPayload;
+      opening_reason?: string;
+    }) =>
+      apiRequest<BackendCashDeskState>("/ledger/cash-desk/open", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    closeCashDesk: (body: {
+      branch?: string;
+      closing_cash_denominations: CashDenominationsPayload;
+      closing_reason?: string;
+    }) =>
+      apiRequest<BackendCashDeskState>("/ledger/cash-desk/close", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    approveCashDeskClose: (sessionId: number) =>
+      apiRequest<BackendCashDeskState>(
+        `/ledger/cash-desk/${encodeURIComponent(String(sessionId))}/approve`,
+        { method: "POST" }
+      ),
 
   // Analytics & Reports
   getAnalyticsOverview: (timeframe: "weekly" | "3m" | "6m" = "6m") =>

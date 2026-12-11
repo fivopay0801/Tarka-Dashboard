@@ -178,7 +178,7 @@ export const mr = {
     activeLoans: "सक्रिय कर्जे",
     activeLoansSub: "नियमित व्याज खाती",
     overdueInterest: "थकीत व्याज",
-    overdueInterestSub: "मासिक पाठपुरावा आवश्यक",
+    overdueInterestSub: "थकीत खात्यांवरील एकूण देय व्याज",
     searchPlaceholder: "कर्ज क्रमांक, सभासद नाव किंवा TUC ID ने शोधा...",
     viewEmi: "पहा / EMI",
     recordEmi: "EMI भरणा नोंदवा",

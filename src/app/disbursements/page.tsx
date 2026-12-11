@@ -219,7 +219,45 @@ export default function LoanDisbursementPage() {
                     : paymentDetails.transfer_type || "NEFT",
                 transaction_id: txnId,
               });
-        const savedItem = await tarkaApi.recordDisbursement(selectedLoan.id, {
+        const isTopup =
+          selectedLoan.disbursementType === "topup" ||
+          selectedLoan.topupId != null ||
+          String(selectedLoan.id).startsWith("TU-");
+        if (isTopup) {
+          const topupId =
+            selectedLoan.topupId ?? String(selectedLoan.id).replace(/^TU-/, "");
+          await tarkaApi.recordTopUpDisbursement(topupId, {
+            paid_to_name: paidTo,
+            disbursed_amount: amountNum,
+            processing_fee: feeAmountNum,
+            processing_fee_mode: recordForm.processingFeeMode,
+            processing_fee_cash_denominations:
+              recordForm.processingFeeMode === "cash_separate" && feeAmountNum > 0
+                ? feeCashDenominations
+                : undefined,
+            payment_mode: recordForm.paymentMode,
+            transaction_id: txnId,
+            remarks: recordForm.remarks.trim() || undefined,
+            cash_denominations: recordForm.paymentMode === "Cash" ? cashDenominations : undefined,
+            payment_details: mergedDetails,
+          });
+          const refreshed = await tarkaApi.getDisbursements();
+          const mappedList = refreshed.map(mapBackendDisbursement);
+          setRecords(mappedList);
+          setCashDenominations(createEmptyDenominations());
+          setFeeCashDenominations(createEmptyDenominations());
+          setPaymentDetails(createEmptyPaymentDetails());
+          const updatedItem = mappedList.find((r) => r.id === selectedLoan.id) || null;
+          setSelectedLoan(null);
+          if (updatedItem) setReceiptLoan(updatedItem);
+          addToast({
+            type: "success",
+            message: `Recorded Top-Up ${formatINR(amountNum)} paid to ${paidTo} (Txn: ${txnId})`,
+          });
+          return;
+        }
+
+        const savedItem = await tarkaApi.recordDisbursement(selectedLoan.goldLoanId || selectedLoan.id, {
           paid_to_name: paidTo,
           disbursed_amount: amountNum,
           processing_fee: feeAmountNum,

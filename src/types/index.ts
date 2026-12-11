@@ -23,6 +23,10 @@ export type Permission =
   | "disbursements:process"
   | "ledger:view"
   | "ledger:entry"
+  | "cash_desk:view"
+  | "cash_desk:open"
+  | "cash_desk:close"
+  | "cash_desk:approve"
   | "reports:view"
   | "exports:download"
   | "employees:view"
@@ -179,6 +183,7 @@ export interface GoldLoanRecord {
   outstandingPrincipal: number;
   interestRatePA: number;
   monthlyInterestDue: number;
+  isOverdue?: boolean;
   minPrincipalRule: number;
   nextDueDate: string;
   status: "Active" | "Pending Review" | "Overdue" | "Closed";
@@ -215,6 +220,9 @@ export type DisbursementMethod = "IMPS" | "NEFT" | "RTGS" | "UPI" | "Cash" | "Ch
 
 export interface LoanDisbursementRecord {
   id: string;
+  goldLoanId?: string;
+  disbursementType?: "initial" | "topup";
+  topupId?: number | null;
   loanNo: string;
   memberId: string;
   memberName: string;
@@ -402,4 +410,42 @@ export interface SendLoanNoticeResponse {
   email_sent: boolean;
   email_error?: string | null;
   notification_sent: boolean;
+}
+
+export interface GoldLoanTopUpSummary {
+  loan_id: number;
+  loan_number: string;
+  approved_limit: number;
+  current_eligible_limit: number;
+  effective_limit: number;
+  outstanding_principal: number;
+  pending_reserved: number;
+  available_topup: number;
+  is_eligible: boolean;
+  block_reason?: string | null;
+  processing_fee_percent: number;
+}
+
+export interface GoldLoanTopUpRecord {
+  id: number;
+  topup_number: string;
+  gold_loan_id: number;
+  member_id: number;
+  requested_amount: number;
+  approved_amount?: number | null;
+  processing_fee: number;
+  processing_fee_mode: "deducted" | "cash_separate";
+  outstanding_before: number;
+  available_limit_before: number;
+  outstanding_after?: number | null;
+  status: "pending" | "approved_pending_disbursement" | "rejected" | "disbursed";
+  requested_by_role?: string | null;
+  reviewed_by_role?: string | null;
+  reviewed_at?: string | null;
+  review_remarks?: string | null;
+  assigned_cashier_id?: number | null;
+  assigned_cashier_name?: string | null;
+  disbursement_id?: number | null;
+  disbursed_at?: string | null;
+  created_at: string;
 }

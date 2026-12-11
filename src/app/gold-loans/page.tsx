@@ -49,6 +49,8 @@ export default function GoldLoansPage() {
     baseMonthlyRate: "2",
     overdueMonthlyRate: "2.5",
     overdueDaysThreshold: "180",
+    secondOverdueMonthlyRate: "3",
+    secondOverdueDaysThreshold: "365",
     minPrincipalPayment: "500",
     processingFeePercent: "0.5",
   });
@@ -78,6 +80,8 @@ export default function GoldLoansPage() {
             baseMonthlyRate: String(cfg.base_monthly_rate ?? 2),
             overdueMonthlyRate: String(cfg.overdue_monthly_rate ?? 2.5),
             overdueDaysThreshold: String(cfg.overdue_days_threshold ?? 180),
+            secondOverdueMonthlyRate: String(cfg.second_overdue_monthly_rate ?? 3),
+            secondOverdueDaysThreshold: String(cfg.second_overdue_days_threshold ?? 365),
             minPrincipalPayment: String(cfg.min_principal_payment ?? 500),
             processingFeePercent: String(cfg.processing_fee_percent ?? 0.5),
           }));
@@ -124,6 +128,8 @@ export default function GoldLoansPage() {
           base_monthly_rate: Number(rateDraft.baseMonthlyRate) || 2,
           overdue_monthly_rate: Number(rateDraft.overdueMonthlyRate) || 2.5,
           overdue_days_threshold: Number(rateDraft.overdueDaysThreshold) || 180,
+          second_overdue_monthly_rate: Number(rateDraft.secondOverdueMonthlyRate) || 3,
+          second_overdue_days_threshold: Number(rateDraft.secondOverdueDaysThreshold) || 365,
           min_principal_payment: Number(rateDraft.minPrincipalPayment) || 500,
           processing_fee_percent: Number(rateDraft.processingFeePercent) >= 0 ? Number(rateDraft.processingFeePercent) : 0.5,
         });
@@ -263,6 +269,11 @@ export default function GoldLoansPage() {
 
   const activeLoansList = loans.filter((l) => l.status === "Active");
   const totalBookValue = activeLoansList.reduce((sum, l) => sum + l.outstandingPrincipal, 0);
+  const overdueLoans = loans.filter((loan) => loan.isOverdue);
+  const overdueInterestTotal = overdueLoans.reduce(
+    (sum, loan) => sum + Math.max(0, loan.monthlyInterestDue),
+    0
+  );
 
   const kpis = [
     {
@@ -283,8 +294,8 @@ export default function GoldLoansPage() {
     },
     {
       label: t("goldLoans.overdueInterest", "Overdue Interest"),
-      value: String(loans.filter((l) => l.status === "Overdue").length),
-      sub: t("goldLoans.overdueInterestSub", "Requires monthly follow-up"),
+      value: formatINR(overdueInterestTotal),
+      sub: t("goldLoans.overdueInterestSub", "Total interest due on overdue accounts"),
       cardClass: "bg-linear-to-br from-rose-50 via-white to-rose-50/70 border-rose-200/80",
       iconClass: "bg-rose-100 text-rose-700",
       icon: <AlertTriangle className="h-4 w-4" />,
@@ -475,6 +486,24 @@ export default function GoldLoansPage() {
                 min={1}
                 value={rateDraft.overdueDaysThreshold}
                 onChange={(e) => setRateDraft({ ...rateDraft, overdueDaysThreshold: e.target.value })}
+              />
+              <Input
+                label="Overdue Tier 2 Monthly Rate (%)"
+                type="number"
+                step="0.1"
+                min={0.1}
+                max={30}
+                value={rateDraft.secondOverdueMonthlyRate}
+                onChange={(e) => setRateDraft({ ...rateDraft, secondOverdueMonthlyRate: e.target.value })}
+                helperText="Must exceed Tier 1 rate; applies to all unpaid cycles after the threshold."
+              />
+              <Input
+                label="Overdue Tier 2 Threshold (Days)"
+                type="number"
+                min={1}
+                value={rateDraft.secondOverdueDaysThreshold}
+                onChange={(e) => setRateDraft({ ...rateDraft, secondOverdueDaysThreshold: e.target.value })}
+                helperText={`Must be greater than ${rateDraft.overdueDaysThreshold} days.`}
               />
               <Input
                 label="Min Principal Payment (₹)"

@@ -28,7 +28,7 @@ export function Table<T extends object>({
   emptyMessage = "No records found",
   onRowClick,
   className,
-  pageSize,
+  pageSize = 10,
   pageSizeOptions = [10, 25, 50, 100],
 }: TableProps<T>) {
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: "asc" | "desc" } | null>(null);
