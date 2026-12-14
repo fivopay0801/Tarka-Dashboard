@@ -3,7 +3,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Download, FileSpreadsheet, FileText, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  RotateCcw,
+  Search,
+} from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
@@ -34,6 +42,36 @@ import type {
   SharePurchaseRecord,
 } from "@/types";
 
+interface ReportFilters {
+  fromDate: string;
+  toDate: string;
+  status: string;
+}
+
+const EMPTY_REPORT_FILTERS: ReportFilters = { fromDate: "", toDate: "", status: "" };
+
+const REPORT_STATUS_OPTIONS: Partial<Record<ReportTypeId, Array<{ value: string; label: string }>>> = {
+  kyc: [
+    { value: "verified", label: "Verified" },
+    { value: "pending", label: "Pending" },
+    { value: "rejected", label: "Rejected" },
+  ],
+  fd: [
+    { value: "active", label: "Active" },
+    { value: "matured_closed", label: "Matured" },
+    { value: "premature_closed", label: "Premature closed" },
+  ],
+  gold: [
+    { value: "active", label: "Active" },
+    { value: "pending", label: "Pending review" },
+    { value: "closed", label: "Closed" },
+  ],
+};
+
+function matchesSearch(query: string, ...values: unknown[]): boolean {
+  return !query || values.some((value) => String(value ?? "").toLowerCase().includes(query));
+}
+
 export default function ReportDetailPage() {
   const params = useParams<{ type: string }>();
   const { isBackendSession } = useAuth();
@@ -42,6 +80,9 @@ export default function ReportDetailPage() {
   const [search, setSearch] = useState("");
   const [liveRows, setLiveRows] = useState<Array<Record<string, unknown>> | null>(null);
   const [liveMeta, setLiveMeta] = useState<ReportTileMeta | null>(null);
+  const [draftFilters, setDraftFilters] = useState<ReportFilters>(EMPTY_REPORT_FILTERS);
+  const [filters, setFilters] = useState<ReportFilters>(EMPTY_REPORT_FILTERS);
+  const [isLoading, setIsLoading] = useState(true);
 
   const reportType: ReportTypeId =
     REPORT_TILES.some((tile) => tile.id === params.type) ? (params.type as ReportTypeId) : "kyc";
@@ -52,12 +93,19 @@ export default function ReportDetailPage() {
     if (!isBackendSession) {
       setLiveRows(null);
       setLiveMeta(null);
+      setIsLoading(false);
       return;
     }
 
     let cancelled = false;
+    setIsLoading(true);
+    setLiveRows(null);
     Promise.all([
-      tarkaApi.getReportByType(reportType),
+      tarkaApi.getReportByType(reportType, {
+        from_date: filters.fromDate || undefined,
+        to_date: filters.toDate || undefined,
+        status: filters.status || undefined,
+      }),
       tarkaApi.getReportsSummary().catch(() => null),
     ])
       .then(([reportRes, summaryTiles]) => {
@@ -73,12 +121,15 @@ export default function ReportDetailPage() {
             message: err instanceof Error ? err.message : "Failed to load report data",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isBackendSession, reportType, addToast]);
+  }, [isBackendSession, reportType, filters, addToast]);
 
   const customersData: CustomerRecord[] =
     reportType === "kyc" ? ((liveRows || []) as unknown as CustomerRecord[]) : [];
@@ -96,11 +147,7 @@ export default function ReportDetailPage() {
   const filteredCustomers = useMemo(
     () =>
       customersData.filter(
-        (c) =>
-          !q ||
-          c.fullName.toLowerCase().includes(q) ||
-          c.memberId.toLowerCase().includes(q) ||
-          c.phone.toLowerCase().includes(q)
+        (c) => matchesSearch(q, c.fullName, c.memberId, c.phone, c.email, c.branch, c.kycStatus)
       ),
     [customersData, q]
   );
@@ -108,11 +155,7 @@ export default function ReportDetailPage() {
   const filteredShares = useMemo(
     () =>
       sharesData.filter(
-        (s) =>
-          !q ||
-          s.certificateNo.toLowerCase().includes(q) ||
-          s.memberName.toLowerCase().includes(q) ||
-          s.memberId.toLowerCase().includes(q)
+        (s) => matchesSearch(q, s.certificateNo, s.memberName, s.memberId, s.paymentMode, s.status)
       ),
     [sharesData, q]
   );
@@ -120,11 +163,7 @@ export default function ReportDetailPage() {
   const filteredFds = useMemo(
     () =>
       fdsData.filter(
-        (f) =>
-          !q ||
-          f.fdNumber.toLowerCase().includes(q) ||
-          f.memberName.toLowerCase().includes(q) ||
-          f.memberId.toLowerCase().includes(q)
+        (f) => matchesSearch(q, f.fdNumber, f.memberName, f.memberId, f.productName, f.status)
       ),
     [fdsData, q]
   );
@@ -132,11 +171,7 @@ export default function ReportDetailPage() {
   const filteredGold = useMemo(
     () =>
       goldData.filter(
-        (g) =>
-          !q ||
-          g.loanNo.toLowerCase().includes(q) ||
-          g.memberName.toLowerCase().includes(q) ||
-          g.memberId.toLowerCase().includes(q)
+        (g) => matchesSearch(q, g.loanNo, g.memberName, g.memberId, g.phone, g.status, g.ornamentSummary)
       ),
     [goldData, q]
   );
@@ -144,11 +179,7 @@ export default function ReportDetailPage() {
   const filteredLedger = useMemo(
     () =>
       ledgerData.filter(
-        (l) =>
-          !q ||
-          l.voucherNo.toLowerCase().includes(q) ||
-          l.accountHead.toLowerCase().includes(q) ||
-          l.particulars.toLowerCase().includes(q)
+        (l) => matchesSearch(q, l.voucherNo, l.accountHead, l.subLedger, l.particulars, l.ledgerCategory, l.branch)
       ),
     [ledgerData, q]
   );
@@ -176,6 +207,9 @@ export default function ReportDetailPage() {
     { key: "memberId", header: "Member ID", render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span> },
     { key: "fullName", header: "Member Name", render: (v) => <span className="font-bold">{String(v)}</span> },
     { key: "phone", header: "Phone" },
+    { key: "email", header: "Email" },
+    { key: "branch", header: "Branch" },
+    { key: "joinedAt", header: "Member Since", render: (v) => formatDateIN(String(v ?? "")) },
     {
       key: "kycStatus",
       header: "KYC Status",
@@ -185,33 +219,52 @@ export default function ReportDetailPage() {
         </Badge>
       ),
     },
+    {
+      key: "accountStatus",
+      header: "Account",
+      render: (v) => <Badge dot variant={v === "Active" ? "success" : "error"}>{String(v)}</Badge>,
+    },
+    { key: "aadhaarMasked", header: "Aadhaar Document" },
+    { key: "panMasked", header: "PAN Document" },
   ];
 
   const shareColumns: TableColumn<SharePurchaseRecord>[] = [
     { key: "certificateNo", header: "Certificate", render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span> },
-    { key: "memberName", header: "Member", render: (v) => <span className="font-bold">{String(v)}</span> },
+    { key: "memberId", header: "Member ID" },
+    { key: "memberName", header: "Member Name", render: (v) => <span className="font-bold">{String(v)}</span> },
     { key: "shares", header: "Shares" },
-    { key: "totalAmount", header: "Amount", render: (v) => <span className="font-bold">{formatINR(Number(v))}</span> },
+    { key: "faceValue", header: "Price per Share", render: (v) => formatINR(Number(v)) },
+    { key: "totalAmount", header: "Total Amount", render: (v) => <span className="font-bold">{formatINR(Number(v))}</span> },
     { key: "purchaseDate", header: "Date", render: (v) => formatDateIN(String(v)) },
+    { key: "paymentMode", header: "Payment Method" },
     { key: "status", header: "Status", render: (v) => <Badge dot variant={v === "Allotted" ? "success" : "warning"}>{String(v)}</Badge> },
   ];
 
   const fdColumns: TableColumn<FixedDepositRecord>[] = [
     { key: "fdNumber", header: "FD No", render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span> },
-    { key: "memberName", header: "Member", render: (v) => <span className="font-bold">{String(v)}</span> },
+    { key: "memberId", header: "Member ID" },
+    { key: "memberName", header: "Member Name", render: (v) => <span className="font-bold">{String(v)}</span> },
     { key: "principal", header: "Principal", render: (v) => <span className="font-bold">{formatINR(Number(v))}</span> },
-    { key: "interestRatePA", header: "Rate", render: (v) => `${v}% P.A.` },
+    { key: "interestRatePA", header: "Interest Rate", render: (v) => `${v}% P.A.` },
+    { key: "tenureMonths", header: "Tenure", render: (v) => `${v} months` },
+    { key: "maturityAmount", header: "Maturity Amount", render: (v) => formatINR(Number(v)) },
+    { key: "startDate", header: "Start Date", render: (v) => formatDateIN(String(v ?? "")) },
     { key: "maturityDate", header: "Maturity Date", render: (v) => formatDateIN(String(v)) },
     { key: "status", header: "Status", render: (v) => <Badge dot variant={v === "Active" ? "success" : "info"}>{String(v)}</Badge> },
   ];
 
   const goldColumns: TableColumn<GoldLoanRecord>[] = [
     { key: "loanNo", header: "Loan No", render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span> },
-    { key: "memberName", header: "Member", render: (v) => <span className="font-bold">{String(v)}</span> },
+    { key: "memberId", header: "Member ID" },
+    { key: "memberName", header: "Member Name", render: (v) => <span className="font-bold">{String(v)}</span> },
+    { key: "ornamentSummary", header: "Pledged Item" },
     { key: "purity", header: "Purity" },
-    { key: "grossWeightGrams", header: "Weight", render: (v) => `${v} g` },
+    { key: "grossWeightGrams", header: "Gold Weight", render: (v) => `${v} g` },
+    { key: "sanctionedAmount", header: "Sanctioned Amount", render: (v) => formatINR(Number(v)) },
     { key: "outstandingPrincipal", header: "Outstanding", render: (v) => <span className="font-bold">{formatINR(Number(v))}</span> },
+    { key: "interestRatePA", header: "Interest Rate", render: (v) => `${v}% P.A.` },
     { key: "monthlyInterestDue", header: "Monthly Interest", render: (v) => formatINR(Number(v)) },
+    { key: "nextDueDate", header: "Next Due Date", render: (v) => formatDateIN(String(v ?? "")) },
     {
       key: "status",
       header: "Status",
@@ -222,7 +275,10 @@ export default function ReportDetailPage() {
   const ledgerColumns: TableColumn<LedgerEntryRecord>[] = [
     { key: "voucherNo", header: "Entry No", render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span> },
     { key: "date", header: "Date", render: (v) => formatDateIN(String(v)) },
-    { key: "accountHead", header: "Account", render: (v) => <span className="font-semibold">{String(v)}</span> },
+    { key: "ledgerCategory", header: "Category", render: (v) => String(v).replace(/_/g, " ") },
+    { key: "accountHead", header: "Account Head", render: (v) => <span className="font-semibold">{String(v)}</span> },
+    { key: "subLedger", header: "Sub-ledger" },
+    { key: "particulars", header: "Particulars" },
     {
       key: "type",
       header: "Direction",
@@ -233,6 +289,7 @@ export default function ReportDetailPage() {
       ),
     },
     { key: "amount", header: "Amount", render: (v) => <span className="font-bold">{formatINR(Number(v))}</span> },
+    { key: "branch", header: "Branch" },
   ];
 
   const visibleCount =
@@ -245,6 +302,22 @@ export default function ReportDetailPage() {
       : reportType === "gold"
       ? filteredGold.length
       : filteredLedger.length;
+  const statusOptions = REPORT_STATUS_OPTIONS[reportType] || [];
+
+  const applyFilters = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (draftFilters.fromDate && draftFilters.toDate && draftFilters.fromDate > draftFilters.toDate) {
+      addToast({ type: "error", message: "The start date must be on or before the end date." });
+      return;
+    }
+    setFilters({ ...draftFilters });
+  };
+
+  const resetFilters = () => {
+    setDraftFilters(EMPTY_REPORT_FILTERS);
+    setFilters(EMPTY_REPORT_FILTERS);
+    setSearch("");
+  };
 
   return (
     <DashboardLayout>
@@ -305,10 +378,10 @@ export default function ReportDetailPage() {
               <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-blue-100 text-primary-700">
                 <FileText className="h-4 w-4" />
               </div>
-              <p className="text-xs font-bold text-neutral-700">Total Records</p>
+              <p className="text-xs font-bold text-neutral-700">Report Total</p>
             </div>
             <p className="text-2xl font-extrabold text-neutral-900">{meta.recordCount}</p>
-            <p className="text-xs text-neutral-500 mt-1">Available in this report</p>
+            <p className="text-xs text-neutral-500 mt-1">Before the current filters</p>
           </div>
 
           <div className="rounded-2xl border p-4 shadow-xs bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80">
@@ -319,7 +392,7 @@ export default function ReportDetailPage() {
               <p className="text-xs font-bold text-neutral-700">{meta.highlightLabel}</p>
             </div>
             <p className="text-2xl font-extrabold text-neutral-900">{meta.highlightValue}</p>
-            <p className="text-xs text-neutral-500 mt-1">Key figure for {meta.title}</p>
+            <p className="text-xs text-neutral-500 mt-1">Overall figure before filtering</p>
           </div>
 
           <div className="rounded-2xl border p-4 shadow-xs bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80">
@@ -334,13 +407,78 @@ export default function ReportDetailPage() {
           </div>
         </div>
 
-        <Card className="rounded-2xl">
-          <Input
-            placeholder={`Search ${meta.title}...`}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            leftIcon={<Search className="h-4 w-4" />}
-          />
+        <Card className="rounded-2xl space-y-3">
+          <div>
+            <h2 className="text-sm font-bold text-neutral-900">Find and filter records</h2>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              Search within the report or narrow results by date and status.
+            </p>
+          </div>
+          <form onSubmit={applyFilters} className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-6">
+            <div className="xl:col-span-2">
+              <Input
+                label="Search"
+                placeholder={`Search ${meta.title}...`}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                leftIcon={<Search className="h-4 w-4" />}
+              />
+            </div>
+            <label className="space-y-1 text-xs font-semibold text-neutral-700">
+              From date
+              <input
+                type="date"
+                value={draftFilters.fromDate}
+                onChange={(event) =>
+                  setDraftFilters((current) => ({ ...current, fromDate: event.target.value }))
+                }
+                className="h-10 w-full rounded-xl border border-border-light bg-white px-3 text-sm font-normal text-neutral-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/15"
+              />
+            </label>
+            <label className="space-y-1 text-xs font-semibold text-neutral-700">
+              To date
+              <input
+                type="date"
+                value={draftFilters.toDate}
+                onChange={(event) =>
+                  setDraftFilters((current) => ({ ...current, toDate: event.target.value }))
+                }
+                className="h-10 w-full rounded-xl border border-border-light bg-white px-3 text-sm font-normal text-neutral-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/15"
+              />
+            </label>
+            {statusOptions.length > 0 && (
+              <label className="space-y-1 text-xs font-semibold text-neutral-700">
+                Status
+                <select
+                  value={draftFilters.status}
+                  onChange={(event) =>
+                    setDraftFilters((current) => ({ ...current, status: event.target.value }))
+                  }
+                  className="h-10 w-full rounded-xl border border-border-light bg-white px-3 text-sm font-normal text-neutral-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/15"
+                >
+                  <option value="">All statuses</option>
+                  {statusOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="flex items-end gap-2">
+              <Button type="submit" fullWidth disabled={isLoading}>
+                Apply
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                icon={<RotateCcw className="h-4 w-4" />}
+                onClick={resetFilters}
+                aria-label="Reset filters"
+                title="Reset filters"
+              />
+            </div>
+          </form>
         </Card>
 
         <Card className="rounded-2xl space-y-4">
@@ -353,11 +491,17 @@ export default function ReportDetailPage() {
             </div>
           </div>
 
-          {reportType === "kyc" && <Table data={filteredCustomers} columns={kycColumns} pageSize={10} />}
-          {reportType === "shares" && <Table data={filteredShares} columns={shareColumns} pageSize={10} />}
-          {reportType === "fd" && <Table data={filteredFds} columns={fdColumns} pageSize={10} />}
-          {reportType === "gold" && <Table data={filteredGold} columns={goldColumns} pageSize={10} />}
-          {reportType === "ledger" && <Table data={filteredLedger} columns={ledgerColumns} pageSize={10} />}
+          {isLoading ? (
+            <div className="py-12 text-center text-sm text-neutral-500">Loading report records…</div>
+          ) : (
+            <>
+              {reportType === "kyc" && <Table data={filteredCustomers} columns={kycColumns} emptyMessage="No members match these filters." pageSize={10} />}
+              {reportType === "shares" && <Table data={filteredShares} columns={shareColumns} emptyMessage="No share purchases match these filters." pageSize={10} />}
+              {reportType === "fd" && <Table data={filteredFds} columns={fdColumns} emptyMessage="No fixed deposits match these filters." pageSize={10} />}
+              {reportType === "gold" && <Table data={filteredGold} columns={goldColumns} emptyMessage="No gold loans match these filters." pageSize={10} />}
+              {reportType === "ledger" && <Table data={filteredLedger} columns={ledgerColumns} emptyMessage="No ledger entries match these filters." pageSize={10} />}
+            </>
+          )}
         </Card>
       </div>
     </DashboardLayout>

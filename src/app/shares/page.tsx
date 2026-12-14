@@ -465,6 +465,7 @@ export default function SharesPage() {
           <form id="share-purchase-form" onSubmit={handleAddShare} className="space-y-4">
             <Select
               label="Select Member"
+              searchable
               value={memberId}
               onChange={(e) => setMemberId(e.target.value)}
               options={customers.map((c) => ({

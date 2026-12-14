@@ -300,6 +300,7 @@ export default function AddDepositPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Select
                   label="Member *"
+                  searchable
                   value={form.memberId}
                   onChange={(e) => setForm({ ...form, memberId: e.target.value })}
                   options={customers.map((c) => ({

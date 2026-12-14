@@ -7,6 +7,7 @@ import {
   Banknote,
   BarChart3,
   BookOpen,
+  ClipboardList,
   Clock,
   Coins,
   FileSpreadsheet,
@@ -209,6 +210,12 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     {
       title: t("nav.admin", "Staff & RBAC"),
       items: [
+        {
+          label: "Activity Logs",
+          href: "/logs",
+          permission: "audit_logs:view",
+          icon: <ClipboardList className="h-5 w-5" />,
+        },
         {
           label: t("nav.employees", "Employees"),
           href: "/employees",
