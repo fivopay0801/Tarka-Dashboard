@@ -173,11 +173,13 @@ export interface FdProductRecord {
 export interface GoldLoanRecord {
   id: string;
   loanNo: string;
+  fileNo?: string | null;
   memberId: string;
   memberName: string;
   phone: string;
   ornamentSummary: string;
   grossWeightGrams: number;
+  netWeightGrams?: number;
   purity: "22K" | "24K" | "18K";
   sanctionedAmount: number;
   outstandingPrincipal: number;

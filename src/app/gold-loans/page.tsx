@@ -23,6 +23,17 @@ import { mapBackendGoldLoan, tarkaApi, type BackendTrendPoint } from "@/services
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type { GoldLoanRecord } from "@/types";
 
+const getDisbursementFY = (disbursedAt?: string | null): string => {
+  if (!disbursedAt) return "Pending";
+  const d = new Date(disbursedAt);
+  if (Number.isNaN(d.getTime())) return "Pending";
+  const year = d.getFullYear();
+  const month = d.getMonth(); // 0 = Jan, 3 = Apr
+  const startYear = month >= 3 ? year : year - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, "0");
+  return `FY ${startYear}-${endShort}`;
+};
+
 export default function GoldLoansPage() {
   const router = useRouter();
   const { isBackendSession } = useAuth();
@@ -34,6 +45,7 @@ export default function GoldLoansPage() {
     monthly: [],
   });
   const [search, setSearch] = useState("");
+  const [selectedFY, setSelectedFY] = useState<string>("ALL");
   const [rates, setRates] = useState({
     rate24KPerGram: 0,
     rate22KPerGram: 0,
@@ -163,19 +175,36 @@ export default function GoldLoansPage() {
     addToast({ type: "success", message: "Today's gold rates updated" });
   };
 
-  const filtered = loans.filter(
-    (loan) =>
+  const fyCounts = loans.reduce<Record<string, number>>((acc, loan) => {
+    const fy = getDisbursementFY(loan.disbursedAt);
+    acc[fy] = (acc[fy] || 0) + 1;
+    return acc;
+  }, {});
+  const availableFYs = Object.keys(fyCounts).sort();
+
+  const filtered = loans.filter((loan) => {
+    const matchesSearch =
       loan.loanNo.toLowerCase().includes(search.toLowerCase()) ||
+      (loan.fileNo || "").toLowerCase().includes(search.toLowerCase()) ||
       loan.memberName.toLowerCase().includes(search.toLowerCase()) ||
-      loan.memberId.toLowerCase().includes(search.toLowerCase())
-  );
+      loan.memberId.toLowerCase().includes(search.toLowerCase());
+    const matchesFY = selectedFY === "ALL" || getDisbursementFY(loan.disbursedAt) === selectedFY;
+    return matchesSearch && matchesFY;
+  });
 
   const columns: TableColumn<GoldLoanRecord>[] = [
     {
       key: "loanNo",
-      header: "Loan No",
+      header: "Loan / Khata No",
       sortable: true,
-      render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
+      render: (v, row) => (
+        <div>
+          <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>
+          {row.fileNo && (
+            <p className="font-mono text-[11px] text-neutral-600">Khata / File: {row.fileNo}</p>
+          )}
+        </div>
+      ),
     },
     {
       key: "memberName",
@@ -194,7 +223,7 @@ export default function GoldLoansPage() {
         <div>
           <p className="font-medium text-neutral-800">{row.ornamentSummary}</p>
           <p className="text-xs text-neutral-500">
-            {row.grossWeightGrams}g • {row.purity}
+            Gross: {row.grossWeightGrams}g • Net: {row.netWeightGrams ?? row.grossWeightGrams}g • {row.purity}
           </p>
         </div>
       ),
@@ -202,7 +231,12 @@ export default function GoldLoansPage() {
     {
       key: "outstandingPrincipal",
       header: "Principal Bal.",
-      render: (v) => <span className="font-extrabold text-neutral-900">{formatINR(Number(v))}</span>,
+      render: (v, row) => (
+        <div>
+          <span className="font-extrabold text-neutral-900">{formatINR(Number(v))}</span>
+          <p className="text-xs text-neutral-500">Sanctioned: {formatINR(row.sanctionedAmount)}</p>
+        </div>
+      ),
     },
     {
       key: "interestRatePA",
@@ -213,6 +247,23 @@ export default function GoldLoansPage() {
           <p className="text-xs text-amber-700 font-semibold">Monthly: {formatINR(row.monthlyInterestDue)}</p>
         </div>
       ),
+    },
+    {
+      key: "disbursedAt",
+      header: "Disbursed / Year",
+      render: (v) => {
+        const fy = getDisbursementFY(v ? String(v) : null);
+        return (
+          <div>
+            <p className="text-xs font-semibold text-neutral-800">
+              {v ? formatDateIN(String(v).slice(0, 10)) : "—"}
+            </p>
+            <span className="inline-block mt-0.5 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">
+              {fy}
+            </span>
+          </div>
+        );
+      },
     },
     { key: "nextDueDate", header: "Next Due", render: (v) => formatDateIN(String(v)) },
     {
@@ -405,13 +456,43 @@ export default function GoldLoansPage() {
           iconBgClass="bg-amber-50 text-amber-700"
         />
 
-        <Card className="rounded-2xl">
+        <Card className="rounded-2xl space-y-3">
           <Input
-            placeholder={t("goldLoans.searchPlaceholder", "Search by loan number, member name, or TUC ID...")}
+            placeholder={t("goldLoans.searchPlaceholder", "Search by loan / khata no, member name, or TUC ID...")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             leftIcon={<Search className="h-4 w-4" />}
           />
+          {availableFYs.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-xs font-bold text-neutral-500">Disbursement Year:</span>
+              <button
+                type="button"
+                onClick={() => setSelectedFY("ALL")}
+                className={`px-3 py-1 rounded-full text-xs font-bold transition-colors ${
+                  selectedFY === "ALL"
+                    ? "bg-primary-600 text-white"
+                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+                }`}
+              >
+                All ({loans.length})
+              </button>
+              {availableFYs.map((fy) => (
+                <button
+                  key={fy}
+                  type="button"
+                  onClick={() => setSelectedFY(fy)}
+                  className={`px-3 py-1 rounded-full text-xs font-bold transition-colors ${
+                    selectedFY === fy
+                      ? "bg-primary-600 text-white"
+                      : "bg-blue-50 text-blue-700 hover:bg-blue-100"
+                  }`}
+                >
+                  {fy} ({fyCounts[fy]})
+                </button>
+              ))}
+            </div>
+          )}
         </Card>
 
         <Table data={filtered} columns={columns} onRowClick={(row) => router.push(`/gold-loans/${row.id}`)} />

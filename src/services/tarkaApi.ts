@@ -210,6 +210,7 @@ export interface BackendGoldLoanOrnament {
 export interface BackendGoldLoan {
   id: number;
   loan_number: string;
+  file_no?: string | null;
   member_id: number;
   ornament_type: string;
   purity: "24K" | "22K" | "20K" | "18K";
@@ -830,11 +831,13 @@ export function mapBackendGoldLoan(g: BackendGoldLoan): GoldLoanRecord {
   return {
     id: String(g.id),
     loanNo: g.loan_number,
+    fileNo: g.file_no || null,
     memberId: g.member?.member_id || String(g.member_id),
     memberName: g.member?.full_name || `Member #${g.member_id}`,
     phone: g.member?.mobile || "—",
     ornamentSummary: g.ornament_type,
-    grossWeightGrams: Number(g.weight_grams),
+    grossWeightGrams: Number(g.gross_weight_grams ?? g.weight_grams),
+    netWeightGrams: Number(g.net_weight_grams ?? g.weight_grams),
     purity,
     sanctionedAmount: Number(g.loan_amount),
     outstandingPrincipal: Number(g.outstanding_amount),
