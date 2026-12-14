@@ -1,6 +1,7 @@
 import type { RoleDefinition } from "@/lib/rbac";
 import type {
   ActiveRole,
+  AuditLogsResponse,
   AuthUser,
   CashDenominationsPayload,
   PaymentDetailsPayload,
@@ -895,6 +896,10 @@ export const tarkaApi = {
       body: JSON.stringify({ email, password }),
       auth: false,
     }),
+  logoutStaff: () =>
+    apiRequest<null>("/auth/logout", {
+      method: "POST",
+    }),
 
   loginDirector: (email: string, password: string) =>
     apiRequest<{ token: string; director: { id: number; name: string; email: string; role: string } }>(
@@ -1388,6 +1393,20 @@ export const tarkaApi = {
       ),
 
   // Analytics & Reports
+  getAuditLogs: (params: {
+    page: number;
+    limit: number;
+    search?: string;
+    outcome?: "success" | "failure";
+    from?: string;
+    to?: string;
+  }) => {
+    const sp = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== "") sp.set(key, String(value));
+    });
+    return apiRequest<AuditLogsResponse>(`/director/audit-logs?${sp.toString()}`);
+  },
   getAnalyticsOverview: (timeframe: "weekly" | "3m" | "6m" = "6m") =>
     apiRequest<BackendAnalyticsOverview>(`/director/analytics/overview?timeframe=${timeframe}`),
   getAnalyticsTrends: (module: "customers" | "deposits" | "shares" | "gold_loans" | "ledger") =>

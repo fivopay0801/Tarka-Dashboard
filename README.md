@@ -87,6 +87,7 @@ NEXT_PUBLIC_ENABLE_DEMO_MODE=false
 - **Ledger & Cash Denominations (`/ledger`, `/ledger/[category]`)**: Category-wise books (`gold_loan`, `fixed_deposit`, `share_capital`, `cash_bank`, `income_expense`), branch cash denomination tracking, and duplicate UTR/reference protection.
 - **Customer Updates (`/notifications`)**: Broadcast or targeted `Specific Member(s)` notifications with live mobile preview.
 - **Staff & RBAC (`/employees`, `/employees/add`, `/rbac`)**: Employee onboarding with live RBAC Role Access Preview and full Role & Permission Matrix management.
+- **Activity Logs (`/logs`)**: Near-live audit trail of staff sign-ins and API create/update/delete attempts, enabled for the Director by default and configurable through RBAC.
 - **Reports (`/reports`, `/reports/[type]`)**: Branded PDF, Excel (`.xlsx`), and CSV exports across KYC, Shares, FD, Gold Loans, and Ledger.
 
 ---

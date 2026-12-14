@@ -107,7 +107,14 @@ function toRoleSlug(name: string): string {
 }
 
 function buildMatrixFromRoles(roleDefs: RoleDefinition[]): Record<string, Permission[]> {
-  return Object.fromEntries(roleDefs.map((r) => [r.id, r.permissions]));
+  return Object.fromEntries(
+    roleDefs.map((role) => [
+      role.id,
+      role.id === "admin"
+        ? Array.from(new Set<Permission>([...role.permissions, "audit_logs:view"]))
+        : role.permissions,
+    ])
+  );
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -193,7 +200,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const persistDemoMatrix = useCallback((next: Record<string, Permission[]>) => {
     const safeAdmin = Array.from(
-      new Set<Permission>([...(next.admin || []), "dashboard:view", "rbac:view"])
+      new Set<Permission>([
+        ...(next.admin || []),
+        "dashboard:view",
+        "rbac:view",
+        "audit_logs:view",
+      ])
     );
     const sanitized: Record<string, Permission[]> = {
       ...next,
@@ -278,6 +290,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    if (getAuthToken()) {
+      void tarkaApi.logoutStaff().catch((error) => {
+        console.error("Failed to record staff logout", error);
+      });
+    }
     clearAuthToken();
     setIsBackendSession(false);
     setRoles(DEFAULT_ROLES);
@@ -297,7 +314,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const togglePermission = useCallback(
     async (role: ActiveRole, permission: Permission): Promise<RbacActionResult> => {
-      if (role === "admin" && (permission === "dashboard:view" || permission === "rbac:view")) {
+      if (
+        role === "admin" &&
+        ["dashboard:view", "rbac:view", "audit_logs:view"].includes(permission)
+      ) {
         return { ok: false, error: "Core Chairman permissions cannot be disabled" };
       }
 

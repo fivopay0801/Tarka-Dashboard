@@ -33,7 +33,8 @@ export type Permission =
   | "employees:create"
   | "notifications:view"
   | "notifications:publish"
-  | "rbac:view";
+  | "rbac:view"
+  | "audit_logs:view";
 
 export interface AuthUser {
   id: string;
@@ -43,6 +44,37 @@ export interface AuthUser {
   role: ActiveRole;
   designation: string;
   branchName: string;
+}
+
+export interface AuditLogRecord {
+  id: number;
+  actor_id: string | null;
+  actor_name: string | null;
+  actor_role: string | null;
+  actor_branch: string | null;
+  event_type: string;
+  action: string;
+  resource: string;
+  resource_path: string;
+  resource_id: string | null;
+  outcome: "success" | "failure";
+  status_code: number;
+  changed_fields: string[];
+  details: Record<string, string | number | boolean>;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at?: string;
+  createdAt?: string;
+}
+
+export interface AuditLogsResponse {
+  rows: AuditLogRecord[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
 }
 
 export interface CustomerRecord {

@@ -53,6 +53,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   "notifications:view",
   "notifications:publish",
   "rbac:view",
+  "audit_logs:view",
 ];
 
 /**
@@ -75,7 +76,7 @@ export const ROLE_DEFINITIONS: Record<BuiltInRole, RoleDefinition> = {
     description: "Configurable screen & operational permissions across KYC, shares, FDs, gold loans, ledger, reports, and staff.",
     defaultHome: "/dashboard",
     badgeColor: "info",
-    permissions: [...ALL_PERMISSIONS],
+    permissions: ALL_PERMISSIONS.filter((permission) => permission !== "audit_logs:view"),
     isSystem: true,
   },
   cashier: {
@@ -300,6 +301,15 @@ export const RBAC_SCREEN_GROUPS: RbacScreenGroup[] = [
       { permission: "rbac:view", label: "View & Edit Role Access Matrix", kind: "view", lockedForAdmin: true },
     ],
   },
+  {
+    id: "audit_logs",
+    screen: "Activity Logs",
+    route: "/logs",
+    viewPermission: "audit_logs:view",
+    items: [
+      { permission: "audit_logs:view", label: "View Staff Activity & Audit Logs", kind: "view", lockedForAdmin: true },
+    ],
+  },
 ];
 
 export const DEMO_USERS: Record<BuiltInRole, AuthUser> = {
@@ -361,6 +371,7 @@ export const ROUTE_PERMISSIONS: Record<string, Permission> = {
   "/employees": "employees:view",
   "/notifications": "notifications:view",
   "/rbac": "rbac:view",
+  "/logs": "audit_logs:view",
 };
 
 export function getDefaultRolePermissions(): Record<string, Permission[]> {
