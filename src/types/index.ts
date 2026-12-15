@@ -80,6 +80,7 @@ export interface AuditLogsResponse {
 export interface CustomerRecord {
   id: string;
   memberId: string;
+  fileNo?: string | null;
   fullName: string;
   phone: string;
   email: string;

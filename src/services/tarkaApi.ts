@@ -40,6 +40,7 @@ async function fetchAuthorizedPdfBlob(path: string): Promise<Blob> {
 export interface BackendMember {
   id: number;
   member_id: string;
+  file_no?: string | null;
   mobile: string;
   full_name: string | null;
   email: string | null;
@@ -687,6 +688,7 @@ export function mapMemberToCustomer(m: BackendMember): CustomerRecord {
   return {
     id: String(m.id),
     memberId: m.member_id,
+    fileNo: m.file_no || null,
     fullName: m.full_name || `Member ${m.member_id}`,
     phone: m.mobile,
     email: m.email || "—",

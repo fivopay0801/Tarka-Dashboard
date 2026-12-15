@@ -59,6 +59,7 @@ export default function CustomersPage() {
       const matchesSearch =
         c.fullName.toLowerCase().includes(search.toLowerCase()) ||
         c.memberId.toLowerCase().includes(search.toLowerCase()) ||
+        (c.fileNo || "").toLowerCase().includes(search.toLowerCase()) ||
         c.phone.includes(search);
       const matchesKyc = kycFilter === "ALL" || c.kycStatus === kycFilter;
       return matchesSearch && matchesKyc;
@@ -68,9 +69,16 @@ export default function CustomersPage() {
   const columns: TableColumn<CustomerRecord>[] = [
     {
       key: "memberId",
-      header: "Member ID",
+      header: "Member / Khata ID",
       sortable: true,
-      render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
+      render: (v, row) => (
+        <div>
+          <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>
+          {row.fileNo && (
+            <p className="font-mono text-[11px] text-neutral-600">File: {row.fileNo}</p>
+          )}
+        </div>
+      ),
     },
     {
       key: "fullName",
