@@ -42,6 +42,10 @@ const cardClass =
 export default function CashDeskPage() {
   const { user, can, isBackendSession } = useAuth();
   const { addToast } = useToast();
+  const requestedBranch =
+    typeof window === "undefined"
+      ? undefined
+      : new URLSearchParams(window.location.search).get("branch")?.trim() || undefined;
   const [desk, setDesk] = useState<BackendCashDeskState | null>(null);
   const [openingCount, setOpeningCount] = useState<CashDenominationsPayload>(
     createEmptyDenominations
@@ -65,7 +69,7 @@ export default function CashDeskPage() {
     }
     setLoading(true);
     try {
-      setDesk(await tarkaApi.getCashDesk());
+      setDesk(await tarkaApi.getCashDesk(requestedBranch));
     } catch (error) {
       addToast({
         type: "error",
@@ -74,7 +78,7 @@ export default function CashDeskPage() {
     } finally {
       setLoading(false);
     }
-  }, [addToast, isBackendSession]);
+  }, [addToast, isBackendSession, requestedBranch]);
 
   useEffect(() => {
     void loadDesk();
@@ -273,6 +277,7 @@ export default function CashDeskPage() {
     setSaving(true);
     try {
       const state = await tarkaApi.openCashDesk({
+        branch: requestedBranch,
         opening_cash_denominations: openingCount,
         opening_reason: openingNeedsReason ? openingReason.trim() : undefined,
       });
@@ -295,6 +300,7 @@ export default function CashDeskPage() {
     setSaving(true);
     try {
       const state = await tarkaApi.closeCashDesk({
+        branch: requestedBranch,
         closing_cash_denominations: closingCount,
         closing_reason: closingNeedsReason ? closingReason.trim() : undefined,
       });
@@ -322,7 +328,7 @@ export default function CashDeskPage() {
     if (!session || saving) return;
     setSaving(true);
     try {
-      setDesk(await tarkaApi.approveCashDeskClose(session.id));
+      setDesk(await tarkaApi.approveCashDeskClose(session.id, requestedBranch));
       addToast({ type: "success", message: "Cash variance approved" });
     } catch (error) {
       addToast({
@@ -392,7 +398,7 @@ export default function CashDeskPage() {
                   Branch
                 </p>
                 <p className="text-lg font-extrabold text-neutral-900">
-                  {desk?.branch || user?.branchName || "Your branch"}
+                  {desk?.branch || requestedBranch || user?.branchName || "Your branch"}
                 </p>
               </div>
               <div className="flex items-center gap-2 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-xs font-bold text-neutral-700">

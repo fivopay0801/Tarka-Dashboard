@@ -56,6 +56,7 @@ export default function SharesPage() {
 
   const [isPurchaseOpen, setIsPurchaseOpen] = useState(false);
   const [isPurchasing, setIsPurchasing] = useState(false);
+  const [cashDeskRequiredBranch, setCashDeskRequiredBranch] = useState("");
   const [isEditFaceOpen, setIsEditFaceOpen] = useState(false);
   const [faceValueDraft, setFaceValueDraft] = useState<string>("100");
   const [previewCert, setPreviewCert] = useState<SharePurchaseRecord | null>(null);
@@ -116,6 +117,7 @@ export default function SharesPage() {
   const openNewPurchaseModal = () => {
     setCashDenominations(createEmptyDenominations());
     setPaymentDetails(createEmptyPaymentDetails());
+    setCashDeskRequiredBranch("");
     setIsPurchaseOpen(true);
   };
 
@@ -181,16 +183,26 @@ export default function SharesPage() {
         setRows((prev) => [mapped, ...prev]);
         setCashDenominations(createEmptyDenominations());
         setPaymentDetails(createEmptyPaymentDetails());
+        setCashDeskRequiredBranch("");
         setIsPurchaseOpen(false);
         addToast({
           type: "success",
           message: `Allotted ${qty} shares (${mapped.certificateNo}) to ${mapped.memberName}`,
         });
       } catch (err) {
-        addToast({
-          type: "error",
-          message: err instanceof Error ? err.message : "Failed to purchase shares",
-        });
+        const message = err instanceof Error ? err.message : "Failed to purchase shares";
+        const cashDeskMatch = message.match(
+          /^Open the (.+) Cash Desk before recording a cash transaction$/
+        );
+        if (cashDeskMatch) {
+          setCashDeskRequiredBranch(cashDeskMatch[1]);
+          addToast({
+            type: "error",
+            message: `Open the ${cashDeskMatch[1]} Cash Desk, then retry the purchase.`,
+          });
+        } else {
+          addToast({ type: "error", message });
+        }
       } finally {
         setIsPurchasing(false);
       }
@@ -506,6 +518,25 @@ export default function SharesPage() {
               targetAmount={(Number(shareQty) || 0) * defaultFaceValue}
               direction="in"
             />
+            {cashDeskRequiredBranch && paymentMode === "Cash" && (
+              <div
+                role="alert"
+                className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <p>
+                  The <strong>{cashDeskRequiredBranch}</strong> Cash Desk is not open. Open it in
+                  the new tab, count the drawer, then return here and confirm the purchase again.
+                </p>
+                <a
+                  href={`/cash-desk?branch=${encodeURIComponent(cashDeskRequiredBranch)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-900 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800"
+                >
+                  Open Cash Desk
+                </a>
+              </div>
+            )}
           </form>
         </Modal>
 

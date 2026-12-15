@@ -349,6 +349,7 @@ export default function GoldLoanDetailPage() {
     rawLoan?.single_month_interest ??
       Math.round(outstandingPrincipal * (appliedMonthlyRatePercent / 100))
   );
+  const isLoanDisbursed = rawLoan?.disbursement_status === "disbursed";
   const appliedRateLabel = rawLoan?.is_overdue ? "Overdue rate" : "Base rate";
   const nextDueRow = schedule.find((r) => r.status === "Due" || r.status === "Overdue") || null;
 
@@ -1213,16 +1214,34 @@ export default function GoldLoanDetailPage() {
             {loan.status === "Active" && outstandingPrincipal > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5 text-xs">
                 <div>
-                  <p className="text-neutral-500 font-medium">Accrued Interest Due</p>
+                  <p className="text-neutral-500 font-medium">
+                    {loan.monthlyInterestDue > 0 || !isLoanDisbursed
+                      ? "Accrued Interest Due"
+                      : "Interest for Current Cycle"}
+                  </p>
                   <p className="text-sm font-extrabold text-neutral-900 mt-0.5">
                     {loan.monthlyInterestDue > 0
                       ? formatINR(loan.monthlyInterestDue)
-                      : "₹0 (Cycle Paid)"}
+                      : isLoanDisbursed && currentMonthlyInterest > 0
+                        ? formatINR(currentMonthlyInterest)
+                        : "₹0"}
                   </p>
                   {Number(rawLoan?.months_due || 0) > 0 && (
                     <p className="mt-0.5 text-[11px] text-neutral-500">
                       {rawLoan?.months_due} month{rawLoan?.months_due === 1 ? "" : "s"} at{" "}
                       {appliedMonthlyRatePercent}%/mo {rawLoan?.is_overdue ? "overdue rate" : "base rate"}
+                    </p>
+                  )}
+                  {loan.monthlyInterestDue <= 0 &&
+                    isLoanDisbursed &&
+                    currentMonthlyInterest > 0 && (
+                      <p className="mt-0.5 text-[11px] text-neutral-500">
+                        Payable from {formatDateIN(loan.nextDueDate)}
+                      </p>
+                    )}
+                  {rawLoan && !isLoanDisbursed && (
+                    <p className="mt-0.5 text-[11px] text-neutral-500">
+                      Interest starts after disbursement
                     </p>
                   )}
                 </div>
@@ -2086,11 +2105,20 @@ export default function GoldLoanDetailPage() {
             <form id="gold-emi-form" onSubmit={handleRecordEmi} className="space-y-4">
               <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-neutral-800 space-y-1">
                 <p>
-                  <span className="font-bold">Current Cycle Interest Due:</span>{" "}
+                  <span className="font-bold">Interest Due Now:</span>{" "}
                   {selectedRow.interestDue > 0
                     ? `${formatINR(selectedRow.interestDue)} (${paymentEffectiveRate}% / month — ${paymentIsOverdue ? "overdue rate" : "base rate"})`
-                    : "₹0 (Current cycle interest already paid)"}
+                    : "₹0 (not due yet)"}
                 </p>
+                {selectedRow.interestDue <= 0 &&
+                  isLoanDisbursed &&
+                  currentMonthlyInterest > 0 && (
+                    <p>
+                      <span className="font-bold">Current cycle amount:</span>{" "}
+                      {formatINR(currentMonthlyInterest)}, payable from{" "}
+                      {formatDateIN(loan.nextDueDate)}
+                    </p>
+                  )}
                 {paymentIsOverdue && (
                   <p>
                     <span className="font-bold">Original rate for future cycles:</span>{" "}
@@ -2139,7 +2167,7 @@ export default function GoldLoanDetailPage() {
                 </div>
               ) : (
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-semibold text-emerald-900">
-                  Current cycle interest is already paid. Any payment recorded now will directly reduce your Principal balance (min {formatINR(Math.min(loan.minPrincipalRule, outstandingPrincipal))}).
+                  No interest is due for collection right now. Any payment recorded now will directly reduce your Principal balance (min {formatINR(Math.min(loan.minPrincipalRule, outstandingPrincipal))}).
                 </div>
               )}
 

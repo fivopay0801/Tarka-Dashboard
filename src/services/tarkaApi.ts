@@ -1386,11 +1386,13 @@ export const tarkaApi = {
         method: "POST",
         body: JSON.stringify(body),
       }),
-    approveCashDeskClose: (sessionId: number) =>
-      apiRequest<BackendCashDeskState>(
-        `/ledger/cash-desk/${encodeURIComponent(String(sessionId))}/approve`,
+    approveCashDeskClose: (sessionId: number, branch?: string) => {
+      const qs = branch ? `?branch=${encodeURIComponent(branch)}` : "";
+      return apiRequest<BackendCashDeskState>(
+        `/ledger/cash-desk/${encodeURIComponent(String(sessionId))}/approve${qs}`,
         { method: "POST" }
-      ),
+      );
+    },
 
   // Analytics & Reports
   getAuditLogs: (params: {
