@@ -135,6 +135,7 @@ export default function GoldLoanDetailPage() {
   const [isLoadingLoan, setIsLoadingLoan] = useState(true);
   const [isReviewing, setIsReviewing] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
+  const [interestMonths, setInterestMonths] = useState<number>(0);
   const [successAnim, setSuccessAnim] = useState<{ title: string; amount: string; subtitle: string } | null>(null);
 
   const [outstandingPrincipal, setOutstandingPrincipal] = useState(0);
@@ -322,14 +323,25 @@ export default function GoldLoanDetailPage() {
     isBackendSession && ["admin", "branch_manager", "cashier"].includes(user?.role ?? "");
   const paymentIsOverdue = paymentSummary?.is_overdue ?? rawLoan?.is_overdue ?? false;
   const waiverRate = Number(interestWaiverRateInput);
-  const interestDueForCollection = selectedRow?.interestDue ?? 0;
+  const effectiveMonthsToPay =
+    paymentMonthsDue > 1 && interestMonths >= 1 && interestMonths <= paymentMonthsDue
+      ? interestMonths
+      : paymentMonthsDue;
+  const isPartialMonths = paymentMonthsDue > 1 && effectiveMonthsToPay < paymentMonthsDue;
+  const fullInterestDue = selectedRow?.interestDue ?? 0;
   const nonCycleInterestDue = Math.min(
-    interestDueForCollection,
+    fullInterestDue,
     Math.round(paymentCarryforward)
   );
+  const interestDueForCollection = isPartialMonths
+    ? Math.round(
+        nonCycleInterestDue +
+          (paymentOutstandingPrincipal * paymentEffectiveRate * effectiveMonthsToPay) / 100
+      )
+    : fullInterestDue;
   const waivedCycleInterest =
-    paymentMonthsDue > 0
-      ? Math.round((paymentOutstandingPrincipal * waiverRate * paymentMonthsDue) / 100)
+    effectiveMonthsToPay > 0
+      ? Math.round((paymentOutstandingPrincipal * waiverRate * effectiveMonthsToPay) / 100)
       : 0;
   const waivedInterestDue = Math.round(nonCycleInterestDue + waivedCycleInterest);
   const interestWaivedAmount = Math.max(0, interestDueForCollection - waivedInterestDue);
@@ -491,6 +503,7 @@ export default function GoldLoanDetailPage() {
           interest_waiver_reason: isInterestWaiverEnabled
             ? interestWaiverReason.trim()
             : undefined,
+          interest_months: isPartialMonths ? effectiveMonthsToPay : undefined,
         });
         const mapped = mapBackendGoldLoan(res.loan);
         setRawLoan(res.loan);
@@ -1934,7 +1947,7 @@ export default function GoldLoanDetailPage() {
               </div>
             </section>
 
-            <section className="space-y-3 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50/75 via-white to-indigo-50/50 p-4">
+            <section className="space-y-3 rounded-2xl border border-blue-100 bg-linear-to-br from-blue-50/75 via-white to-indigo-50/50 p-4">
               <div>
                 <h4 className="text-sm font-bold text-neutral-900">Repayment &amp; penalty schedule</h4>
                 <p className="mt-0.5 text-xs leading-relaxed text-neutral-600">
@@ -2158,19 +2171,55 @@ export default function GoldLoanDetailPage() {
                     </button>
                     <button
                       type="button"
+                      disabled={isPartialMonths}
                       onClick={() => setPaymentMode("interest_plus_principal")}
-                      className={`p-3.5 rounded-xl border text-left cursor-pointer transition-colors ${
-                        paymentMode === "interest_plus_principal"
-                          ? "bg-blue-50 border-primary-500 text-primary-900"
-                          : "bg-white border-border text-neutral-700 hover:bg-neutral-50"
+                      className={`p-3.5 rounded-xl border text-left transition-colors ${
+                        isPartialMonths
+                          ? "bg-neutral-100 border-neutral-200 text-neutral-400 cursor-not-allowed"
+                          : paymentMode === "interest_plus_principal"
+                            ? "bg-blue-50 border-primary-500 text-primary-900 cursor-pointer"
+                            : "bg-white border-border text-neutral-700 hover:bg-neutral-50 cursor-pointer"
                       }`}
                     >
                       <p className="text-sm font-bold">2. Interest + Principal</p>
                       <p className="text-xs text-neutral-500 mt-0.5">
-                        Principal min {formatINR(Math.min(loan.minPrincipalRule, outstandingPrincipal))}
+                        {isPartialMonths
+                          ? `Clear all ${paymentMonthsDue} months to repay principal`
+                          : `Principal min ${formatINR(Math.min(loan.minPrincipalRule, outstandingPrincipal))}`}
                       </p>
                     </button>
                   </div>
+                  {paymentMonthsDue > 1 && (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/50 px-3.5 py-2.5">
+                      <div>
+                        <p className="text-xs font-bold text-neutral-800">
+                          Months of Interest to Pay
+                        </p>
+                        <p className="text-[11px] text-neutral-500">
+                          Paying {effectiveMonthsToPay} of {paymentMonthsDue} due months
+                        </p>
+                      </div>
+                      <select
+                        aria-label="Months of interest to pay"
+                        value={effectiveMonthsToPay}
+                        onChange={(e) => {
+                          const nextM = Number(e.target.value);
+                          setInterestMonths(nextM);
+                          if (nextM < paymentMonthsDue) {
+                            setPaymentMode("only_interest");
+                          }
+                        }}
+                        className="rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-bold text-primary-900 focus:outline-none focus:ring-2 focus:ring-primary-500/20"
+                      >
+                        {Array.from({ length: paymentMonthsDue }, (_, idx) => idx + 1).map((m) => (
+                          <option key={m} value={m}>
+                            {m} {m === 1 ? "month" : "months"}
+                            {m === paymentMonthsDue ? " (All due)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs font-semibold text-emerald-900">

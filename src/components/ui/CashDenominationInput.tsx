@@ -69,7 +69,13 @@ export function CashDenominationInput({
   showTargetCash = true,
 }: CashDenominationInputProps) {
   const roundedTarget = Math.max(0, Math.round(Number(targetAmount) || 0));
-  const total = computeDenominationsTotal(value.notes);
+  const receivedTotal = computeDenominationsTotal(value.notes);
+  const changeNotes = value.change_notes || {};
+  const changeTotal = computeDenominationsTotal(changeNotes);
+  const showChangeSection =
+    direction === "in" && showTargetCash && roundedTarget > 0 && receivedTotal > roundedTarget;
+  const effectiveChangeTotal = showChangeSection ? changeTotal : 0;
+  const total = receivedTotal - effectiveChangeTotal;
   const diff = roundedTarget - total;
   const isMatched =
     showTargetCash && diff === 0 && (allowZeroTarget || roundedTarget > 0);
@@ -83,6 +89,10 @@ export function CashDenominationInput({
     const nonZero = INR_DENOMINATIONS.filter((d) => Number(value.notes[String(d)] || 0) > 0);
     return nonZero.length > 0 ? [...nonZero] : [500];
   });
+  const [changeRows, setChangeRows] = useState<number[]>(() => {
+    const nonZero = INR_DENOMINATIONS.filter((d) => Number(changeNotes[String(d)] || 0) > 0);
+    return nonZero.length > 0 ? [...nonZero] : [200];
+  });
 
   // Sync rows if external value has non-zero denominations not yet shown
   useEffect(() => {
@@ -95,13 +105,29 @@ export function CashDenominationInput({
     }
   }, [value.notes]);
 
+  const emitChange = (nextNotes: Record<string, number>, nextChangeNotes: Record<string, number>) => {
+    const nextReceived = computeDenominationsTotal(nextNotes);
+    const nextChange = computeDenominationsTotal(nextChangeNotes);
+    if (nextChange > 0) {
+      onChange({
+        notes: nextNotes,
+        change_notes: nextChangeNotes,
+        received_total: nextReceived,
+        change_total: nextChange,
+        total: nextReceived - nextChange,
+      });
+    } else {
+      onChange({
+        notes: nextNotes,
+        total: nextReceived,
+      });
+    }
+  };
+
   const updateCount = (denom: number, raw: string) => {
     const count = Math.max(0, Math.floor(Number(raw) || 0));
     const nextNotes = { ...value.notes, [String(denom)]: count };
-    onChange({
-      notes: nextNotes,
-      total: computeDenominationsTotal(nextNotes),
-    });
+    emitChange(nextNotes, changeNotes);
   };
 
   const handleChangeDenom = (rowIndex: number, nextDenom: number) => {
@@ -114,10 +140,7 @@ export function CashDenominationInput({
       [String(nextDenom)]: prevCount,
     };
     setRows((prev) => prev.map((d, idx) => (idx === rowIndex ? nextDenom : d)));
-    onChange({
-      notes: nextNotes,
-      total: computeDenominationsTotal(nextNotes),
-    });
+    emitChange(nextNotes, changeNotes);
   };
 
   const handleAddRow = () => {
@@ -132,14 +155,46 @@ export function CashDenominationInput({
     const removedDenom = rows[rowIndex];
     const nextNotes = { ...value.notes, [String(removedDenom)]: 0 };
     setRows((prev) => prev.filter((_, idx) => idx !== rowIndex));
-    onChange({
-      notes: nextNotes,
-      total: computeDenominationsTotal(nextNotes),
-    });
+    emitChange(nextNotes, changeNotes);
+  };
+
+  const updateChangeCount = (denom: number, raw: string) => {
+    const count = Math.max(0, Math.floor(Number(raw) || 0));
+    const nextChange = { ...changeNotes, [String(denom)]: count };
+    emitChange(value.notes, nextChange);
+  };
+
+  const handleChangeReturnDenom = (rowIndex: number, nextDenom: number) => {
+    const prevDenom = changeRows[rowIndex];
+    if (prevDenom === nextDenom) return;
+    const prevCount = Math.max(0, Math.floor(Number(changeNotes[String(prevDenom)] || 0)));
+    const nextChange = {
+      ...changeNotes,
+      [String(prevDenom)]: 0,
+      [String(nextDenom)]: prevCount,
+    };
+    setChangeRows((prev) => prev.map((d, idx) => (idx === rowIndex ? nextDenom : d)));
+    emitChange(value.notes, nextChange);
+  };
+
+  const handleAddChangeRow = () => {
+    const nextAvailable = INR_DENOMINATIONS.find((d) => !changeRows.includes(d) && d <= 200) ??
+      INR_DENOMINATIONS.find((d) => !changeRows.includes(d));
+    if (nextAvailable === undefined) return;
+    setChangeRows((prev) => [...prev, nextAvailable]);
+  };
+
+  const handleRemoveChangeRow = (rowIndex: number) => {
+    if (changeRows.length <= 1) return;
+    const removedDenom = changeRows[rowIndex];
+    const nextChange = { ...changeNotes, [String(removedDenom)]: 0 };
+    setChangeRows((prev) => prev.filter((_, idx) => idx !== rowIndex));
+    emitChange(value.notes, nextChange);
   };
 
   const handleReset = () => {
     setRows([500]);
+    setChangeRows([200]);
     onChange(createEmptyDenominations());
   };
 
@@ -258,6 +313,103 @@ export function CashDenominationInput({
           </button>
         )}
       </div>
+
+      {/* Change Returned Section (when cash received > target) */}
+      {showChangeSection && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-extrabold text-amber-900">
+                Change Returned (Cash Given Back)
+              </p>
+              <p className="text-[11px] text-amber-700">
+                Received {formatINR(receivedTotal)} • Return{" "}
+                <strong>{formatINR(receivedTotal - roundedTarget)}</strong> change
+              </p>
+            </div>
+            <span className="text-xs font-bold text-amber-900">
+              Change: {formatINR(changeTotal)}
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {changeRows.map((denom, idx) => {
+              const count = Math.max(0, Math.floor(Number(changeNotes[String(denom)] || 0)));
+              const subtotal = denom * count;
+              const availableDenoms = INR_DENOMINATIONS.filter(
+                (d) => d === denom || !changeRows.includes(d)
+              );
+
+              return (
+                <div
+                  key={`change-${denom}-${idx}`}
+                  className="grid grid-cols-12 items-center gap-2 rounded-xl border border-amber-200/80 bg-white px-3 py-2"
+                >
+                  <div className="col-span-5 sm:col-span-5">
+                    <select
+                      aria-label="Change denomination"
+                      disabled={disabled}
+                      value={denom}
+                      onChange={(e) => handleChangeReturnDenom(idx, Number(e.target.value))}
+                      className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-xs font-bold text-neutral-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 disabled:opacity-50"
+                    >
+                      {availableDenoms.map((d) => (
+                        <option key={d} value={d}>
+                          {DENOM_LABELS[d]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="col-span-4 sm:col-span-4">
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      inputMode="numeric"
+                      disabled={disabled}
+                      value={count === 0 ? "" : count}
+                      onChange={(e) => updateChangeCount(denom, e.target.value)}
+                      placeholder="Count"
+                      className="w-full rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-xs font-bold text-neutral-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 disabled:bg-neutral-50"
+                    />
+                  </div>
+
+                  <div className="col-span-2 sm:col-span-2 text-right text-xs font-extrabold text-amber-800">
+                    {formatINR(subtotal)}
+                  </div>
+
+                  <div className="col-span-1 flex justify-end">
+                    {changeRows.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => handleRemoveChangeRow(idx)}
+                        className="p-1 text-neutral-400 hover:text-red-600 transition-colors cursor-pointer disabled:opacity-40"
+                        title="Remove denomination"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {changeRows.length < INR_DENOMINATIONS.length && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={handleAddChangeRow}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 hover:text-amber-950 px-3 py-1.5 rounded-xl border border-dashed border-amber-300 bg-white/80 hover:bg-amber-50 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Note / Coin
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Match Status Footer */}
       <div

@@ -137,6 +137,9 @@ export interface PaymentDetailsPayload {
 
 export interface CashDenominationsPayload {
   notes: Record<string, number>;
+  change_notes?: Record<string, number>;
+  received_total?: number;
+  change_total?: number;
   total: number;
 }
 

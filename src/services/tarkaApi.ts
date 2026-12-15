@@ -1174,6 +1174,7 @@ export const tarkaApi = {
       payment_reference?: string;
       interest_waiver_rate?: number;
       interest_waiver_reason?: string;
+      interest_months?: number;
     }
   ) =>
     apiRequest<{ payment: BackendGoldLoanPayment; loan: BackendGoldLoan }>(
