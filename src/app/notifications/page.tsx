@@ -92,6 +92,7 @@ function CustomerPhonePreview({
   audience: string;
   channels: NotificationChannel[];
 }) {
+  const { t } = useLanguage();
   return (
     <div className="rounded-2xl border border-neutral-200 bg-linear-to-b from-slate-100 to-slate-50 p-4 space-y-3">
       <div className="flex items-center justify-between text-[11px] font-bold text-neutral-500">
@@ -111,9 +112,9 @@ function CustomerPhonePreview({
             </div>
             <div>
               <p className="text-[11px] font-extrabold text-neutral-900 leading-none">
-                Tarka Co-op Member App
+                {t("notifications.previewApp", "Tarka Co-op Member App")}
               </p>
-              <p className="text-[10px] text-neutral-400 mt-0.5">Just now</p>
+              <p className="text-[10px] text-neutral-400 mt-0.5">{t("notifications.previewJustNow", "Just now")}</p>
             </div>
           </div>
           <Badge variant={category === "New Product" ? "success" : category === "Rate Update" ? "warning" : "info"}>
@@ -122,16 +123,16 @@ function CustomerPhonePreview({
         </div>
 
         <p className="text-sm font-extrabold text-neutral-900 leading-snug">
-          {title.trim() || "Your notification headline appears here..."}
+          {title.trim() || t("notifications.previewHeadlinePlaceholder", "Your notification headline appears here...")}
         </p>
 
         <p className="text-xs text-neutral-600 leading-relaxed whitespace-pre-line">
-          {message.trim() || "Write a clear message for Tarka society members to see on their mobile app or SMS."}
+          {message.trim() || t("notifications.previewMessagePlaceholder", "Write a clear message for Tarka society members to see on their mobile app or SMS.")}
         </p>
 
         <div className="pt-2 border-t border-border-light flex flex-wrap items-center justify-between gap-2 text-[10px] text-neutral-500">
-          <span>Channels: {channels.length > 0 ? channels.join(", ") : "None selected"}</span>
-          <span className="font-semibold text-primary-700">Tarka Main Office</span>
+          <span>{t("notifications.previewChannels", "Channels")}: {channels.length > 0 ? channels.join(", ") : t("notifications.previewNone", "None selected")}</span>
+          <span className="font-semibold text-primary-700">{t("brand.office", "Tarka Urban Co-op Credit Society - Main Branch")}</span>
         </div>
       </div>
     </div>
@@ -252,7 +253,7 @@ export default function CustomerNotificationsPage() {
         audience: "All Members",
         linkedProductName: fd.name,
         title: `New FD Scheme: ${fd.name} @ ${fd.interestRatePA}% P.A.`,
-        message: `Dear Member, invest in ${fd.name} offering ${fd.interestRatePA}% P.A. (${fd.payoutMode} payout) for ${fd.minTenureMonths}–${fd.maxTenureMonths} months. Minimum deposit ${formatINR(fd.minAmount)}. Visit Tarka Main Office today!`,
+        message: `Dear Member, invest in ${fd.name} offering ${fd.interestRatePA}% P.A. (${fd.payoutMode} payout) for ${fd.minTenureMonths}–${fd.maxTenureMonths} months. Minimum deposit ${formatINR(fd.minAmount)}. Visit Tarka Urban Co-op Credit Society - Main Branch today!`,
       }));
     } else if (preset === "gold") {
       setForm((prev) => ({
@@ -281,7 +282,7 @@ export default function CustomerNotificationsPage() {
         linkedProductName: "",
         title: "Important Society Counter & Notice Update",
         message:
-          "Dear Member, please note upcoming society office timings and service desk availability at Tarka Main Office. For assistance, contact the counter desk.",
+          "Dear Member, please note upcoming society office timings and service desk availability at Tarka Urban Co-op Credit Society - Main Branch. For assistance, contact the counter desk.",
       }));
     }
   };
@@ -547,25 +548,25 @@ export default function CustomerNotificationsPage() {
 
   const kpis = [
     {
-      label: "Live Customer Updates",
+      label: t("notifications.liveUpdates", "Live Customer Updates"),
       value: String(liveCount),
-      sub: "Currently visible on customer side",
+      sub: t("notifications.liveUpdatesSub", "Currently visible on customer side"),
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
       icon: <Bell className="h-4 w-4" />,
     },
     {
-      label: "Product & Rate Alerts",
+      label: t("notifications.productRateAlerts", "Product & Rate Alerts"),
       value: String(productRateCount),
-      sub: "New FD, Gold Loan & Gold Rate updates",
+      sub: t("notifications.productRateAlertsSub", "New FD, Gold Loan & Gold Rate updates"),
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
       iconClass: "bg-blue-100 text-primary-700",
       icon: <Sparkles className="h-4 w-4" />,
     },
     {
-      label: "Draft & Archived",
+      label: t("notifications.draftArchived", "Draft & Archived"),
       value: String(draftArchiveCount),
-      sub: "Saved drafts or past notices",
+      sub: t("notifications.draftArchivedSub", "Saved drafts or past notices"),
       cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80",
       iconClass: "bg-amber-100 text-amber-700",
       icon: <Archive className="h-4 w-4" />,
@@ -584,9 +585,14 @@ export default function CustomerNotificationsPage() {
                 { label: t("nav.notifications", "Customer Updates") },
               ]}
             />
-            <h1 className="text-2xl font-extrabold text-white">Customer Updates &amp; Notifications</h1>
+            <h1 className="text-2xl font-extrabold text-white">
+              {t("notifications.title", "Customer Updates & Notifications")}
+            </h1>
             <p className="text-sm text-blue-100">
-              Publish new FD / Gold Loan products, rate updates, and society announcements to members.
+              {t(
+                "notifications.subtitle",
+                "Publish new FD / Gold Loan products, rate updates, and society announcements to members."
+              )}
             </p>
           </div>
 
@@ -596,7 +602,7 @@ export default function CustomerNotificationsPage() {
               icon={<Plus className="h-4 w-4" />}
               onClick={() => setIsComposeOpen(true)}
             >
-              New Notification
+              {t("notifications.newNotification", "New Notification")}
             </Button>
           )}
         </div>
@@ -620,24 +626,39 @@ export default function CustomerNotificationsPage() {
         {/* Filter & Search Bar */}
         <Card className="rounded-2xl space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            {CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategoryFilter(cat)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  categoryFilter === cat
-                    ? "bg-primary-600 text-white shadow-xs"
-                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200/80"
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+            {CATEGORIES.map((cat) => {
+              const catLabel =
+                cat === "All"
+                  ? t("notifications.catAll", "All")
+                  : cat === "New Product"
+                    ? t("notifications.catNewProduct", "New Product")
+                    : cat === "Rate Update"
+                      ? t("notifications.catRateUpdate", "Rate Update")
+                      : cat === "Announcement"
+                        ? t("notifications.catAnnouncement", "Announcement")
+                        : t("notifications.catSocietyNotice", "Society Notice");
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    categoryFilter === cat
+                      ? "bg-primary-600 text-white shadow-xs"
+                      : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200/80"
+                  }`}
+                >
+                  {catLabel}
+                </button>
+              );
+            })}
           </div>
 
           <Input
-            placeholder="Search updates by title, message, or linked scheme..."
+            placeholder={t(
+              "notifications.searchPlaceholder",
+              "Search updates by title, message, or linked scheme..."
+            )}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             leftIcon={<Search className="h-4 w-4" />}
@@ -651,14 +672,17 @@ export default function CustomerNotificationsPage() {
         <Modal
           isOpen={isComposeOpen}
           onClose={() => setIsComposeOpen(false)}
-          title="Send Customer Update / Notification"
-          subtitle="Compose an announcement or pick a product template and preview how members see it"
+          title={t("notifications.modalTitle", "Send Customer Update / Notification")}
+          subtitle={t(
+            "notifications.modalSubtitle",
+            "Compose an announcement or pick a product template and preview how members see it"
+          )}
           icon={<Megaphone className="h-5 w-5" />}
           size="xl"
           footer={
             <>
               <Button variant="outline" onClick={() => setIsComposeOpen(false)}>
-                Cancel
+                {t("common.cancel", "Cancel")}
               </Button>
               <Button
                 type="submit"
@@ -669,7 +693,9 @@ export default function CustomerNotificationsPage() {
                 }
                 icon={<Send className="h-4 w-4" />}
               >
-                {form.publishNow ? "Publish to Customers" : "Save as Draft"}
+                {form.publishNow
+                  ? t("notifications.publishBtn", "Publish to Customers")
+                  : t("notifications.saveDraftBtn", "Save as Draft")}
               </Button>
             </>
           }
@@ -678,7 +704,7 @@ export default function CustomerNotificationsPage() {
             {/* 1-Click Quick Templates */}
             <div className="space-y-2">
               <p className="text-xs font-bold uppercase tracking-wider text-neutral-600">
-                Quick Fill Templates
+                {t("notifications.quickTemplates", "Quick Fill Templates")}
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <button
@@ -687,7 +713,7 @@ export default function CustomerNotificationsPage() {
                   className="flex items-center gap-2 p-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-100/70 text-xs font-bold text-indigo-900 cursor-pointer transition-colors"
                 >
                   <Landmark className="h-4 w-4 shrink-0" />
-                  <span>New FD Scheme</span>
+                  <span>{t("notifications.tplFd", "New FD Scheme")}</span>
                 </button>
                 <button
                   type="button"
@@ -695,7 +721,7 @@ export default function CustomerNotificationsPage() {
                   className="flex items-center gap-2 p-2.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 text-xs font-bold text-amber-900 cursor-pointer transition-colors"
                 >
                   <Coins className="h-4 w-4 shrink-0" />
-                  <span>Gold Loan Scheme</span>
+                  <span>{t("notifications.tplGold", "Gold Loan Scheme")}</span>
                 </button>
                 <button
                   type="button"
@@ -703,7 +729,7 @@ export default function CustomerNotificationsPage() {
                   className="flex items-center gap-2 p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100/70 text-xs font-bold text-emerald-900 cursor-pointer transition-colors"
                 >
                   <Sparkles className="h-4 w-4 shrink-0" />
-                  <span>Today&apos;s Gold Rate</span>
+                  <span>{t("notifications.tplRate", "Today's Gold Rate")}</span>
                 </button>
                 <button
                   type="button"
@@ -711,7 +737,7 @@ export default function CustomerNotificationsPage() {
                   className="flex items-center gap-2 p-2.5 rounded-xl border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-xs font-bold text-neutral-800 cursor-pointer transition-colors"
                 >
                   <FileText className="h-4 w-4 shrink-0" />
-                  <span>Society Notice</span>
+                  <span>{t("notifications.tplNotice", "Society Notice")}</span>
                 </button>
               </div>
             </div>
@@ -720,8 +746,8 @@ export default function CustomerNotificationsPage() {
               {/* Left: Form */}
               <div className="lg:col-span-7 space-y-4">
                 <Input
-                  label="Notification Title *"
-                  placeholder="e.g. New FD Scheme Launched @ 9.25% P.A."
+                  label={t("notifications.notifTitleLabel", "Notification Title *")}
+                  placeholder={t("notifications.notifTitlePlaceholder", "e.g. New FD Scheme Launched @ 9.25% P.A.")}
                   value={form.title}
                   onChange={(e) => setForm({ ...form, title: e.target.value })}
                   required
@@ -729,18 +755,18 @@ export default function CustomerNotificationsPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <Select
-                    label="Update Category *"
+                    label={t("notifications.updateCategoryLabel", "Update Category *")}
                     value={form.category}
                     onChange={(e) => setForm({ ...form, category: e.target.value as NotificationCategory })}
                     options={[
-                      { label: "New Product", value: "New Product" },
-                      { label: "Rate Update", value: "Rate Update" },
-                      { label: "Announcement", value: "Announcement" },
-                      { label: "Society Notice", value: "Society Notice" },
+                      { label: t("notifications.catNewProduct", "New Product"), value: "New Product" },
+                      { label: t("notifications.catRateUpdate", "Rate Update"), value: "Rate Update" },
+                      { label: t("notifications.catAnnouncement", "Announcement"), value: "Announcement" },
+                      { label: t("notifications.catSocietyNotice", "Society Notice"), value: "Society Notice" },
                     ]}
                   />
                   <Select
-                    label="Target Audience *"
+                    label={t("notifications.targetAudienceLabel", "Target Audience *")}
                     value={form.audience}
                     onChange={(e) => setForm({ ...form, audience: e.target.value as NotificationAudience })}
                     options={AUDIENCE_OPTIONS.map((a) => ({ label: a, value: a }))}
@@ -850,12 +876,15 @@ export default function CustomerNotificationsPage() {
 
                 <div className="space-y-1.5">
                   <label htmlFor="notif-message" className="block text-xs font-semibold text-neutral-700">
-                    Message for Customers *
+                    {t("notifications.messageLabel", "Message for Customers *")}
                   </label>
                   <textarea
                     id="notif-message"
                     rows={4}
-                    placeholder="Write clear details of the new product, interest rate, or announcement..."
+                    placeholder={t(
+                      "notifications.messagePlaceholder",
+                      "Write clear details of the new product, interest rate, or announcement..."
+                    )}
                     value={form.message}
                     onChange={(e) => setForm({ ...form, message: e.target.value })}
                     className="w-full rounded-xl border border-border bg-white p-3 text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
@@ -864,7 +893,9 @@ export default function CustomerNotificationsPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <span className="block text-xs font-semibold text-neutral-700">Delivery Channels *</span>
+                  <span className="block text-xs font-semibold text-neutral-700">
+                    {t("notifications.deliveryChannelsLabel", "Delivery Channels *")}
+                  </span>
                   <div className="flex flex-wrap gap-2.5">
                     {CHANNEL_OPTIONS.map((ch) => {
                       const active = form.channels.includes(ch);
@@ -898,7 +929,7 @@ export default function CustomerNotificationsPage() {
                     className="h-4 w-4 rounded text-emerald-600"
                   />
                   <span className="text-xs font-bold text-neutral-800">
-                    Publish immediately to customer notification feed
+                    {t("notifications.publishNowLabel", "Publish immediately to customer notification feed")}
                   </span>
                 </label>
               </div>

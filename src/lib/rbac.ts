@@ -320,7 +320,7 @@ export const DEMO_USERS: Record<BuiltInRole, AuthUser> = {
     email: "admin@tarkacoop.in",
     role: "admin",
     designation: "Chairman",
-    branchName: "Tarka Main Office",
+    branchName: "Tarka Urban Co-op Credit Society - Main Branch",
   },
   branch_manager: {
     id: "emp-bm-01",
@@ -329,7 +329,7 @@ export const DEMO_USERS: Record<BuiltInRole, AuthUser> = {
     email: "manager@tarkacoop.in",
     role: "branch_manager",
     designation: "Society Manager",
-    branchName: "Tarka Main Office",
+    branchName: "Tarka Urban Co-op Credit Society - Main Branch",
   },
   cashier: {
     id: "emp-csh-01",
@@ -338,7 +338,7 @@ export const DEMO_USERS: Record<BuiltInRole, AuthUser> = {
     email: "cashier@tarkacoop.in",
     role: "cashier",
     designation: "Cashier / Teller",
-    branchName: "Tarka Main Office",
+    branchName: "Tarka Urban Co-op Credit Society - Main Branch",
   },
 };
 
@@ -353,7 +353,7 @@ export function getDemoUserForRole(roleDef: RoleDefinition): AuthUser {
     email: `${roleDef.id}@tarkacoop.in`,
     role: roleDef.id,
     designation: roleDef.label,
-    branchName: "Tarka Main Office",
+    branchName: "Tarka Urban Co-op Credit Society - Main Branch",
   };
 }
 

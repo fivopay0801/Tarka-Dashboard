@@ -557,7 +557,7 @@ export function mapBackendLedgerEntry(e: BackendLedgerEntry): LedgerEntryRecord 
     particulars: e.particulars,
     type: e.type,
     amount: Number(e.amount),
-    branch: e.branch || "Tarka Main Office",
+    branch: e.branch || "Tarka Urban Co-op Credit Society - Main Branch",
     paymentMode: e.payment_mode || null,
     cashDenominations: e.cash_denominations || null,
     paymentReference: e.payment_reference || null,
@@ -660,7 +660,7 @@ export function mapDirectorToAuthUser(director: {
     email: director.email,
     role: mapBackendRoleToFrontend(director.role),
     designation: "Chairman / Director",
-    branchName: "Tarka Main Office",
+    branchName: "Tarka Urban Co-op Credit Society - Main Branch",
   };
 }
 
@@ -675,7 +675,7 @@ export function mapEmployeeToAuthUser(employee: BackendEmployee): AuthUser {
     designation:
       employee.metadata?.designation ||
       (mappedRole === "branch_manager" ? "Society Manager" : mappedRole === "cashier" ? "Cashier / Teller" : employee.role),
-    branchName: employee.branch || "Tarka Main Office",
+    branchName: employee.branch || "Tarka Urban Co-op Credit Society - Main Branch",
   };
 }
 
@@ -692,7 +692,7 @@ export function mapMemberToCustomer(m: BackendMember): CustomerRecord {
     fullName: m.full_name || `Member ${m.member_id}`,
     phone: m.mobile,
     email: m.email || "—",
-    branch: m.branch || "Tarka Main Office",
+    branch: m.branch || "Tarka Urban Co-op Credit Society - Main Branch",
     kycStatus: kycMap[m.kyc_status] || "Pending",
     aadhaarMasked: m.aadhar_url ? "Uploaded (S3)" : "Not Uploaded",
     panMasked: m.pan_url ? "Uploaded (S3)" : "Not Uploaded",
@@ -868,7 +868,7 @@ export function mapBackendEmployee(emp: BackendEmployee): EmployeeRecord {
     role: mapBackendRoleToFrontend(emp.role),
     department: emp.metadata?.department || "Society Operations",
     designation: emp.metadata?.designation || emp.role,
-    branch: emp.branch || "Tarka Main Office",
+    branch: emp.branch || "Tarka Urban Co-op Credit Society - Main Branch",
     employmentType: emp.metadata?.employmentType || "Full-Time",
     dateOfJoining: emp.metadata?.dateOfJoining || String(emp.created_at).slice(0, 10),
     status: emp.is_active ? "Active" : "On Leave",

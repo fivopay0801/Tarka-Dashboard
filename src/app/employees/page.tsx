@@ -180,13 +180,13 @@ export default function EmployeesPage() {
   const columns: TableColumn<EmployeeRecord>[] = [
     {
       key: "employeeId",
-      header: "Employee ID",
+      header: t("employees.colEmployeeId", "Employee ID"),
       sortable: true,
       render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
     },
     {
       key: "fullName",
-      header: "Staff Member",
+      header: t("employees.colStaffMember", "Staff Member"),
       render: (_, row) => {
         const initials = row.fullName
           .split(" ")
@@ -209,18 +209,18 @@ export default function EmployeesPage() {
     },
     {
       key: "role",
-      header: "Role",
+      header: t("employees.colRole", "Role"),
       render: (v) => {
         const def = roles.find((r) => r.id === v);
         return <Badge variant={def?.badgeColor || "neutral"}>{def?.label || String(v)}</Badge>;
       },
     },
-    { key: "department", header: "Department" },
-    { key: "designation", header: "Designation" },
-    { key: "dateOfJoining", header: "Joined", render: (v) => formatDateIN(String(v)) },
+    { key: "department", header: t("employees.colDepartment", "Department") },
+    { key: "designation", header: t("employees.colDesignation", "Designation") },
+    { key: "dateOfJoining", header: t("employees.colJoined", "Joined"), render: (v) => formatDateIN(String(v)) },
     {
       key: "status",
-      header: "Status",
+      header: t("employees.colStatus", "Status"),
       render: (v) => (
         <Badge dot variant={v === "Active" ? "success" : "warning"}>
           {v === "Active" ? "Active" : "Inactive"}
@@ -231,7 +231,7 @@ export default function EmployeesPage() {
       ? [
           {
             key: "id" as const,
-            header: "Actions",
+            header: t("employees.colActions", "Actions"),
             render: (_: unknown, row: EmployeeRecord) => {
               const active = row.status === "Active";
               return (
@@ -270,23 +270,23 @@ export default function EmployeesPage() {
     {
       label: t("employees.totalStaff", "Total Staff"),
       value: String(employees.length),
-      sub: t("brand.office", "Tarka Main Office"),
+      sub: t("brand.office", "Tarka Urban Co-op Credit Society - Main Branch"),
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
       iconClass: "bg-blue-100 text-blue-700",
       icon: <Users className="h-4 w-4" />,
     },
     {
-      label: "Configured Roles",
+      label: t("employees.configuredRoles", "Configured Roles"),
       value: String(roles.length),
-      sub: "Built-in & custom society roles",
+      sub: t("employees.configuredRolesSub", "Built-in & custom society roles"),
       cardClass: "bg-linear-to-br from-violet-50 via-white to-violet-50/70 border-violet-200/80",
       iconClass: "bg-violet-100 text-violet-700",
       icon: <ShieldCheck className="h-4 w-4" />,
     },
     {
-      label: "Active Staff",
+      label: t("employees.activeStaff", "Active Staff"),
       value: String(employees.filter((e) => e.status === "Active").length),
-      sub: "Currently active accounts",
+      sub: t("employees.activeStaffSub", "Currently active accounts"),
       cardClass: "bg-linear-to-br from-cyan-50 via-white to-teal-50/70 border-cyan-200/80",
       iconClass: "bg-cyan-100 text-cyan-700",
       icon: <UserCheck className="h-4 w-4" />,
@@ -306,7 +306,7 @@ export default function EmployeesPage() {
             />
             <h1 className="text-2xl font-extrabold text-white">{t("employees.title", "Employees")}</h1>
             <p className="text-sm text-blue-100">
-              Society staff directory with Society Admin, Society Manager, and custom RBAC roles.
+              {t("employees.subtitleRbac", "Society staff directory with Society Admin, Society Manager, and custom RBAC roles.")}
             </p>
           </div>
           {canManageEmployees && (
@@ -375,7 +375,7 @@ export default function EmployeesPage() {
           footer={
             <>
               <Button variant="outline" disabled={isSaving} onClick={() => setEditingEmployee(null)}>
-                Cancel
+                {t("common.cancel", "Cancel")}
               </Button>
               <Button
                 type="submit"

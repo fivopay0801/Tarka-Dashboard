@@ -131,7 +131,7 @@ export default function LoginPage() {
         </div>
 
         <div className="relative flex items-center justify-between text-xs text-blue-100/75 border-t border-white/15 pt-5">
-          <span>{t("login.mainOffice", "Tarka Main Office")}</span>
+          <span>{t("login.mainOffice", "Tarka Urban Co-op Credit Society - Main Branch")}</span>
           <span className="font-bold text-white">{t("login.motto", "Trust is Power !")}</span>
         </div>
       </div>

@@ -158,40 +158,40 @@ export default function FdProductsPage() {
   const columns: TableColumn<FdProductRecord>[] = [
     {
       key: "code",
-      header: "Code",
+      header: t("deposits.colCode", "Code"),
       sortable: true,
       render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
     },
     {
       key: "name",
-      header: "Product Name",
+      header: t("deposits.colProductName", "Product Name"),
       sortable: true,
       render: (v) => <span className="font-bold text-neutral-900">{String(v)}</span>,
     },
     {
       key: "interestRatePA",
-      header: "Interest (% P.A.)",
+      header: t("deposits.colInterestPa", "Interest (% P.A.)"),
       sortable: true,
       render: (v) => <Badge variant="info">{String(v)}% P.A.</Badge>,
     },
     {
       key: "tenureMonths",
-      header: "Tenure",
+      header: t("deposits.colTenure", "Tenure"),
       render: (v) => <span className="font-semibold text-neutral-700">{String(v)} Months</span>,
     },
     {
       key: "minAmount",
-      header: "Deposit Limits",
+      header: t("deposits.colDepositLimits", "Deposit Limits"),
       render: (_, row) => (
         <span className="font-semibold text-neutral-800">
           {formatINR(row.minAmount)} – {row.maxAmount !== null ? formatINR(row.maxAmount) : "No Limit"}
         </span>
       ),
     },
-    { key: "payoutMode", header: "Payout Mode" },
+    { key: "payoutMode", header: t("deposits.colPayoutMode", "Payout Mode") },
     {
       key: "prematurePayoutPercent",
-      header: "Premature Rule",
+      header: t("deposits.colPrematureRule", "Premature Rule"),
       render: (_, row) => (
         <span className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full whitespace-nowrap">
           {row.prematurePayoutPercent}% Paid / {row.prematurePenaltyPercent}% Penalty
@@ -200,12 +200,12 @@ export default function FdProductsPage() {
     },
     {
       key: "status",
-      header: "Status",
+      header: t("deposits.colStatus", "Status"),
       render: (v) => <Badge dot variant={v === "Active" ? "success" : "neutral"}>{String(v)}</Badge>,
     },
     {
       key: "id",
-      header: "Action",
+      header: t("deposits.colAction", "Action"),
       render: (_, row) => (
         <Link
           href={`/deposits/products/${row.id}`}
@@ -221,25 +221,25 @@ export default function FdProductsPage() {
 
   const kpis = [
     {
-      label: "Total FD Products",
+      label: t("deposits.totalFdProducts", "Total FD Products"),
       value: String(products.length),
-      sub: "Pre-configured society schemes",
+      sub: t("deposits.totalFdProductsSub", "Pre-configured society schemes"),
       cardClass: "bg-linear-to-br from-violet-50 via-white to-violet-50/70 border-violet-200/80",
       iconClass: "bg-violet-100 text-violet-700",
       icon: <Landmark className="h-4 w-4" />,
     },
     {
-      label: "Active Schemes",
+      label: t("deposits.activeSchemes", "Active Schemes"),
       value: String(activeCount),
-      sub: "Selectable for new FD bookings",
+      sub: t("deposits.activeSchemesSub", "Selectable for new FD bookings"),
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
       icon: <CheckCircle2 className="h-4 w-4" />,
     },
     {
-      label: "Highest Interest Rate",
+      label: t("deposits.highestInterestRate", "Highest Interest Rate"),
       value: `${highestRate}% P.A.`,
-      sub: "Top FD scheme yield",
+      sub: t("deposits.highestInterestRateSub", "Top FD scheme yield"),
       cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80",
       iconClass: "bg-amber-100 text-amber-700",
       icon: <Percent className="h-4 w-4" />,
@@ -307,17 +307,22 @@ export default function FdProductsPage() {
           onClose={() => {
             if (!isSubmitting) setIsAddOpen(false);
           }}
-          title="Add Fixed Deposit (FD) Product"
-          subtitle="Pre-decide rates, tenure, payout mode, limits, and premature closure penalty (products can only be deactivated later, never deleted)"
+          title={t("deposits.modalAddTitle", "Add Fixed Deposit (FD) Product")}
+          subtitle={t(
+            "deposits.modalAddSubtitle",
+            "Pre-decide rates, tenure, payout mode, limits, and premature closure penalty (products can only be deactivated later, never deleted)"
+          )}
           icon={<Landmark className="h-5 w-5" />}
           size="lg"
           footer={
             <>
               <Button variant="outline" disabled={isSubmitting} onClick={() => setIsAddOpen(false)}>
-                Cancel
+                {t("common.cancel", "Cancel")}
               </Button>
               <Button type="submit" form="add-fd-product-form" disabled={isSubmitting}>
-                {isSubmitting ? "Saving..." : "Save FD Product"}
+                {isSubmitting
+                  ? t("deposits.modalSavingBtn", "Saving...")
+                  : t("deposits.modalSaveBtn", "Save FD Product")}
               </Button>
             </>
           }
@@ -325,18 +330,18 @@ export default function FdProductsPage() {
           <form id="add-fd-product-form" onSubmit={handleCreateProduct} className="space-y-4">
             <div className="rounded-xl border border-neutral-200/80 bg-neutral-50/70 p-4 space-y-3">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-neutral-700">
-                1. Scheme Terms &amp; Rate
+                {t("deposits.modalSec1", "1. Scheme Terms & Rate")}
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <Input
-                  label="FD Product Name *"
-                  placeholder="e.g. Tarka Suraksha 12M FD"
+                  label={t("deposits.modalProductName", "FD Product Name *")}
+                  placeholder={t("deposits.modalProductNamePh", "e.g. Tarka Suraksha 12M FD")}
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   required
                 />
                 <Input
-                  label="Interest Rate (% P.A.) *"
+                  label={t("deposits.modalInterestRate", "Interest Rate (% P.A.) *")}
                   type="number"
                   step="0.05"
                   min="0.1"
@@ -346,7 +351,7 @@ export default function FdProductsPage() {
                   required
                 />
                 <Input
-                  label="Fixed Tenure (Months) *"
+                  label={t("deposits.modalFixedTenure", "Fixed Tenure (Months) *")}
                   type="number"
                   min={1}
                   step={1}
@@ -355,13 +360,13 @@ export default function FdProductsPage() {
                   required
                 />
                 <Select
-                  label="Allowed Payout Mode"
+                  label={t("deposits.modalPayoutMode", "Allowed Payout Mode")}
                   value={form.payoutMode}
                   onChange={(e) => setForm({ ...form, payoutMode: e.target.value as FdProductRecord["payoutMode"] })}
                   options={[
-                    { label: "All Modes (Maturity & Monthly)", value: "All Modes" },
-                    { label: "At Maturity Only", value: "At Maturity" },
-                    { label: "Monthly Interest Only", value: "Monthly" },
+                    { label: t("deposits.modalPayoutAll", "All Modes (Maturity & Monthly)"), value: "All Modes" },
+                    { label: t("deposits.modalPayoutMaturity", "At Maturity Only"), value: "At Maturity" },
+                    { label: t("deposits.modalPayoutMonthly", "Monthly Interest Only"), value: "Monthly" },
                   ]}
                 />
               </div>
@@ -369,11 +374,11 @@ export default function FdProductsPage() {
 
             <div className="rounded-xl border border-blue-200/70 bg-blue-50/35 p-4 space-y-3">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-primary-800">
-                2. Deposit Limits &amp; Status
+                {t("deposits.modalSec2", "2. Deposit Limits & Status")}
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 <Input
-                  label="Minimum Amount (₹) *"
+                  label={t("deposits.modalMinAmount", "Minimum Amount (₹) *")}
                   type="number"
                   min={1}
                   value={form.minAmount}
@@ -381,19 +386,19 @@ export default function FdProductsPage() {
                   required
                 />
                 <Input
-                  label="Maximum Amount (₹)"
+                  label={t("deposits.modalMaxAmount", "Maximum Amount (₹)")}
                   type="number"
                   min={1}
-                  placeholder="Blank = No limit"
+                  placeholder={t("deposits.modalMaxAmountPh", "Blank = No limit")}
                   value={form.maxAmount}
                   onChange={(e) => setForm({ ...form, maxAmount: e.target.value })}
                 />
                 <Select
-                  label="Initial Status"
+                  label={t("deposits.modalInitialStatus", "Initial Status")}
                   value={form.isActive ? "Active" : "Inactive"}
                   onChange={(e) => setForm({ ...form, isActive: e.target.value === "Active" })}
                   options={[
-                    { label: "Active", value: "Active" },
+                    { label: t("deposits.statusActive", "Active"), value: "Active" },
                     { label: "Inactive", value: "Inactive" },
                   ]}
                 />
@@ -403,25 +408,25 @@ export default function FdProductsPage() {
             <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
               <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-900">
                 <ShieldCheck className="h-4 w-4 text-amber-700" />
-                <span>3. Premature Closure Policy</span>
+                <span>{t("deposits.modalSec3", "3. Premature Closure Policy")}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <Input
-                  label="Payable % of Earned Interest *"
+                  label={t("deposits.modalPayablePct", "Payable % of Earned Interest *")}
                   type="number"
                   min={0}
                   max={100}
                   step="0.5"
                   value={form.prematurePayoutPercent}
                   onChange={(e) => setForm({ ...form, prematurePayoutPercent: e.target.value })}
-                  helperText="Default 60% of accrued interest till closure day"
+                  helperText={t("deposits.modalPayableHelp", "Default 60% of accrued interest till closure day")}
                   required
                 />
                 <Input
-                  label="Penalty Deducted (%)"
+                  label={t("deposits.modalPenaltyPct", "Penalty Deducted (%)")}
                   value={`${previewPenalty}%`}
                   disabled
-                  helperText="Automatically 100% − Payable %"
+                  helperText={t("deposits.modalPenaltyHelp", "Automatically 100% − Payable %")}
                 />
               </div>
             </div>

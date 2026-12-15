@@ -61,7 +61,7 @@ export default function AddCustomerPage() {
     aadhaarNo: "",
     panNo: "",
     approvedByManager: false,
-    branch: "Tarka Main Office",
+    branch: "Tarka Urban Co-op Credit Society - Main Branch",
     nomineeName: "",
     nomineeRelation: "Spouse",
     referenceMemberNumber: "",
@@ -240,7 +240,27 @@ export default function AddCustomerPage() {
         </div>
 
         <Card className="rounded-2xl bg-linear-to-r from-blue-50/70 via-white to-violet-50/60">
-          <Stepper steps={STEPS} currentStep={step} onStepClick={setStep} />
+          <Stepper
+            steps={[
+              {
+                id: "basic",
+                title: t("customers.step1Title", "Member Details"),
+                description: t("customers.step1Desc", "Personal & contact"),
+              },
+              {
+                id: "kyc",
+                title: t("customers.step2Title", "KYC Documents"),
+                description: t("customers.step2Desc", "Aadhaar, PAN & photo"),
+              },
+              {
+                id: "nominee",
+                title: t("customers.step3Title", "Office & Nominee"),
+                description: t("customers.step3Desc", "Membership setup"),
+              },
+            ]}
+            currentStep={step}
+            onStepClick={setStep}
+          />
         </Card>
 
         <form onSubmit={handleSubmit}>
@@ -248,13 +268,13 @@ export default function AddCustomerPage() {
             {step === 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
-                  label="Full Name *"
-                  placeholder="e.g. Suresh Kulkarni"
+                  label={t("customers.fullNameLabel", "Full Name *")}
+                  placeholder={t("customers.fullNamePh", "e.g. Suresh Kulkarni")}
                   value={form.fullName}
                   onChange={(e) => setForm({ ...form, fullName: e.target.value })}
                 />
                 <Input
-                  label="Mobile Number *"
+                  label={t("customers.mobileLabel", "Mobile Number *")}
                   type="tel"
                   inputMode="numeric"
                   maxLength={10}
@@ -265,15 +285,15 @@ export default function AddCustomerPage() {
                   }
                 />
                 <Input
-                  label="Email Address"
+                  label={t("customers.emailLabel", "Email Address")}
                   type="email"
                   placeholder="member@example.com"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                 />
                 <Input
-                  label="Residential Address *"
-                  placeholder="House / Street / City"
+                  label={t("customers.addressLabel", "Residential Address *")}
+                  placeholder={t("customers.addressPh", "House / Street / City")}
                   value={form.address}
                   onChange={(e) => setForm({ ...form, address: e.target.value })}
                 />
@@ -547,7 +567,7 @@ export default function AddCustomerPage() {
                 disabled={step === 0}
                 onClick={() => setStep((s) => Math.max(0, s - 1))}
               >
-                Previous
+                {t("customers.previousBtn", "Previous")}
               </Button>
               {step < STEPS.length - 1 ? (
                 <Button
@@ -558,7 +578,7 @@ export default function AddCustomerPage() {
                     handleNextStep();
                   }}
                 >
-                  Next Step
+                  {t("customers.nextStepBtn", "Next Step")}
                 </Button>
               ) : (
                 <Button

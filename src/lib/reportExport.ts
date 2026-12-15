@@ -297,7 +297,7 @@ async function exportCertificatePdf(spec: CertificatePdfSpec) {
 
   doc.setFontSize(10);
   doc.setTextColor(100, 116, 139);
-  doc.text("Tarka Main Office • Trust is Power !", centerX, cursorY, { align: "center" });
+  doc.text("Tarka Urban Co-op Credit Society - Main Branch • Trust is Power !", centerX, cursorY, { align: "center" });
   cursorY += 11;
 
   // Certificate Banner Title

@@ -65,7 +65,7 @@ export default function ReportsPage() {
             />
             <h1 className="text-2xl font-extrabold text-white">{t("reports.title", "Reports & Exports")}</h1>
             <p className="text-sm text-blue-100">
-              Select a report card below to inspect records and download PDF, Excel, or CSV files.
+              {t("reports.subtitleSelect", "Select a report card below to inspect records and download PDF, Excel, or CSV files.")}
             </p>
           </div>
           <div className="hidden sm:flex w-11 h-11 rounded-2xl bg-white/15 items-center justify-center shrink-0">
@@ -79,10 +79,10 @@ export default function ReportsPage() {
               <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-blue-100 text-primary-700">
                 <FileText className="h-4 w-4" />
               </div>
-              <p className="text-xs font-bold text-neutral-700">Report Categories</p>
+              <p className="text-xs font-bold text-neutral-700">{t("reports.reportCategories", "Report Categories")}</p>
             </div>
             <p className="text-2xl font-extrabold text-neutral-900">{tiles.length}</p>
-            <p className="text-xs text-neutral-500 mt-1.5">KYC, Shares, FD, Gold Loans &amp; Ledger</p>
+            <p className="text-xs text-neutral-500 mt-1.5">{t("reports.reportCategoriesSub", "KYC, Shares, FD, Gold Loans & Ledger")}</p>
           </div>
 
           <div className="rounded-2xl border p-5 shadow-xs bg-linear-to-br from-emerald-50 via-white to-emerald-50/60 border-emerald-200/80">
@@ -90,10 +90,10 @@ export default function ReportsPage() {
               <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-emerald-100 text-emerald-700">
                 <Users className="h-4 w-4" />
               </div>
-              <p className="text-xs font-bold text-neutral-700">Total Society Records</p>
+              <p className="text-xs font-bold text-neutral-700">{t("reports.totalSocietyRecords", "Total Society Records")}</p>
             </div>
             <p className="text-2xl font-extrabold text-neutral-900">{totalRecords}</p>
-            <p className="text-xs text-neutral-500 mt-1.5">Combined across all report books</p>
+            <p className="text-xs text-neutral-500 mt-1.5">{t("reports.totalSocietyRecordsSub", "Combined across all report books")}</p>
           </div>
 
           <div className="rounded-2xl border p-5 shadow-xs bg-linear-to-br from-amber-50 via-white to-orange-50/60 border-amber-200/80">
@@ -101,18 +101,18 @@ export default function ReportsPage() {
               <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-amber-100 text-amber-700">
                 <Download className="h-4 w-4" />
               </div>
-              <p className="text-xs font-bold text-neutral-700">Export Formats</p>
+              <p className="text-xs font-bold text-neutral-700">{t("reports.exportFormats", "Export Formats")}</p>
             </div>
             <p className="text-2xl font-extrabold text-neutral-900">PDF • Excel • CSV</p>
-            <p className="text-xs text-neutral-500 mt-1.5">Ready inside every report</p>
+            <p className="text-xs text-neutral-500 mt-1.5">{t("reports.exportFormatsSub", "Ready inside every report")}</p>
           </div>
         </div>
 
         <div className="space-y-3">
           <div>
-            <h2 className="text-base font-extrabold text-neutral-900">Choose a Report to Open</h2>
+            <h2 className="text-base font-extrabold text-neutral-900">{t("reports.chooseReport", "Choose a Report to Open")}</h2>
             <p className="text-xs text-neutral-500 mt-0.5">
-              Tap any card below to view that report and export files
+              {t("reports.chooseReportSub", "Tap any card below to view that report and export files")}
             </p>
           </div>
 
@@ -137,7 +137,7 @@ export default function ReportsPage() {
 
                 <div className="rounded-xl bg-neutral-50/90 px-3.5 py-2.5 flex items-center justify-between text-xs">
                   <div>
-                    <span className="text-neutral-500 block text-[11px]">Records</span>
+                    <span className="text-neutral-500 block text-[11px]">{t("reports.records", "Records")}</span>
                     <span className="font-bold text-neutral-900 text-sm">{tile.recordCount}</span>
                   </div>
                   <div className="text-right">
@@ -149,7 +149,7 @@ export default function ReportsPage() {
                 <div className="flex items-center justify-between text-xs pt-0.5">
                   <span className="text-neutral-500 font-medium">PDF • Excel • CSV</span>
                   <span className="inline-flex items-center gap-1 font-bold text-primary-700 group-hover:gap-1.5 transition-all">
-                    Open Report
+                    {t("reports.openReport", "Open Report")}
                     <ChevronRight className="h-4 w-4" />
                   </span>
                 </div>

@@ -26,6 +26,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import {
   exportToCsv,
   exportToExcel,
@@ -41,6 +42,7 @@ const cardClass =
 
 export default function CashDeskPage() {
   const { user, can, isBackendSession } = useAuth();
+  const { t } = useLanguage();
   const { addToast } = useToast();
   const requestedBranch =
     typeof window === "undefined"
@@ -245,31 +247,31 @@ export default function CashDeskPage() {
   const movementCards = useMemo(
     () => [
       {
-        label: "Opening Cash",
+        label: t("cashDesk.openingCash", "Opening Cash"),
         value: session ? Number(session.opening_cash_amount) : null,
         icon: <Wallet className="h-4 w-4" />,
         tone: "text-blue-700 bg-blue-50",
       },
       {
-        label: "Cash Received",
+        label: t("cashDesk.cashReceived", "Cash Received"),
         value: desk?.summary.cash_received ?? 0,
         icon: <ArrowDownLeft className="h-4 w-4" />,
         tone: "text-emerald-700 bg-emerald-50",
       },
       {
-        label: "Cash Paid Out",
+        label: t("cashDesk.cashPaidOut", "Cash Paid Out"),
         value: desk?.summary.cash_paid_out ?? 0,
         icon: <ArrowUpRight className="h-4 w-4" />,
         tone: "text-amber-700 bg-amber-50",
       },
       {
-        label: "Expected Drawer Cash",
+        label: t("cashDesk.expectedDrawerCash", "Expected Drawer Cash"),
         value: expectedClosing,
         icon: <Banknote className="h-4 w-4" />,
         tone: "text-violet-700 bg-violet-50",
       },
     ],
-    [desk?.summary.cash_paid_out, desk?.summary.cash_received, expectedClosing, session]
+    [desk?.summary.cash_paid_out, desk?.summary.cash_received, expectedClosing, session, t]
   );
 
   const handleOpen = async () => {
@@ -348,15 +350,17 @@ export default function CashDeskPage() {
             <div className="space-y-2">
               <Breadcrumbs
                 items={[
-                  { label: "Dashboard", href: "/dashboard" },
-                  { label: "Ledger", href: "/ledger" },
-                  { label: "Cash Desk" },
+                  { label: t("common.dashboard", "Dashboard"), href: "/dashboard" },
+                  { label: t("nav.ledger", "Ledger"), href: "/ledger" },
+                  { label: t("cashDesk.breadcrumb", "Cash Desk") },
                 ]}
               />
-              <h1 className="text-2xl font-extrabold">Cash Desk</h1>
+              <h1 className="text-2xl font-extrabold">{t("cashDesk.title", "Cash Desk")}</h1>
               <p className="max-w-2xl text-sm text-blue-100">
-                Count the physical drawer at opening and closing. Cash transactions across
-                loans, shares, FDs, and vouchers appear here automatically from the ledger.
+                {t(
+                  "cashDesk.subtitle",
+                  "Count the physical drawer at opening and closing. Cash transactions across loans, shares, FDs, and vouchers appear here automatically from the ledger."
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -367,14 +371,14 @@ export default function CashDeskPage() {
                 onClick={() => void loadDesk()}
                 loading={loading}
               >
-                Refresh
+                {t("common.refresh", "Refresh")}
               </Button>
               <Link
                 href="/ledger"
                 className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/25 bg-white px-3 text-xs font-bold text-primary-800 hover:bg-blue-50"
               >
                 <BookOpen className="h-4 w-4" />
-                Open Ledger
+                {t("cashDesk.openLedger", "Open Ledger")}
               </Link>
             </div>
           </div>
@@ -395,10 +399,13 @@ export default function CashDeskPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                  Branch
+                  {t("cashDesk.branch", "Branch")}
                 </p>
                 <p className="text-lg font-extrabold text-neutral-900">
-                  {desk?.branch || requestedBranch || user?.branchName || "Your branch"}
+                  {(() => {
+                    const b = desk?.branch || requestedBranch || user?.branchName || "Your branch";
+                    return b === "Tarka Urban Co-op Credit Society - Main Branch" ? "Tarka Urban Co-op Credit Society - Main Branch" : b;
+                  })()}
                 </p>
               </div>
               <div className="flex items-center gap-2 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-xs font-bold text-neutral-700">
@@ -498,21 +505,23 @@ export default function CashDeskPage() {
                 <section className={`${cardClass} overflow-hidden p-0`}>
                   <div className="border-b border-neutral-100 px-5 py-4">
                     <h2 className="font-extrabold text-neutral-900">
-                      Denominations collected and disbursed
+                      {t("cashDesk.denominationsTitle", "Denominations collected and disbursed")}
                     </h2>
                     <p className="mt-0.5 text-xs text-neutral-500">
-                      Physical note and coin counts from today&apos;s cash-backed ledger
-                      movements. Each transaction is counted once.
+                      {t(
+                        "cashDesk.denominationsSubtitle",
+                        "Physical note and coin counts from today's cash-backed ledger movements. Each transaction is counted once."
+                      )}
                     </p>
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[560px] text-left text-sm">
+                    <table className="w-full min-w-140 text-left text-sm">
                       <thead className="bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500">
                         <tr>
-                          <th className="px-5 py-3 font-bold">Denomination</th>
-                          <th className="px-5 py-3 text-right font-bold">Collected</th>
-                          <th className="px-5 py-3 text-right font-bold">Disbursed</th>
-                          <th className="px-5 py-3 text-right font-bold">Net in Drawer</th>
+                          <th className="px-5 py-3 font-bold">{t("cashDesk.denomination", "Denomination")}</th>
+                          <th className="px-5 py-3 text-right font-bold">{t("cashDesk.collected", "Collected")}</th>
+                          <th className="px-5 py-3 text-right font-bold">{t("cashDesk.disbursed", "Disbursed")}</th>
+                          <th className="px-5 py-3 text-right font-bold">{t("cashDesk.netInDrawer", "Net in Drawer")}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-neutral-100">
@@ -549,7 +558,7 @@ export default function CashDeskPage() {
                   <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <h2 className="font-extrabold text-amber-950">Cash variance needs review</h2>
+                        <h2 className="font-extrabold text-amber-950">{t("cashDesk.varianceReview", "Cash variance needs review")}</h2>
                         <p className="mt-1 text-sm text-amber-900">
                           Expected {formatINR(Number(session.expected_closing_amount || 0))}; counted{" "}
                           {formatINR(Number(session.closing_cash_amount || 0))}; difference{" "}
@@ -574,7 +583,7 @@ export default function CashDeskPage() {
                   <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <h2 className="font-extrabold text-emerald-950">Cash Desk closed</h2>
+                        <h2 className="font-extrabold text-emerald-950">{t("cashDesk.deskClosed", "Cash Desk closed")}</h2>
                         <p className="mt-1 text-sm text-emerald-900">
                           Counted {formatINR(Number(session.closing_cash_amount || 0))} against
                           expected {formatINR(Number(session.expected_closing_amount || 0))}.
@@ -671,7 +680,7 @@ export default function CashDeskPage() {
                 <section className={`${cardClass} overflow-hidden p-0`}>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-5 py-4">
                     <div>
-                      <h2 className="font-extrabold text-neutral-900">Today&apos;s cash activity</h2>
+                      <h2 className="font-extrabold text-neutral-900">{t("cashDesk.todaysActivity", "Today's cash activity")}</h2>
                       <p className="mt-0.5 text-xs text-neutral-500">
                         Denomination-backed cash movements from every ledger category
                       </p>
@@ -719,7 +728,7 @@ export default function CashDeskPage() {
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table className="w-full min-w-[700px] text-left text-sm">
+                      <table className="w-full min-w-175 text-left text-sm">
                         <thead className="bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500">
                           <tr>
                             <th className="px-5 py-3 font-bold">Voucher / Details</th>

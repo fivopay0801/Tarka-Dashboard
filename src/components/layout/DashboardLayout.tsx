@@ -188,7 +188,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       title: t("nav.finance", "Ledger & Reports"),
       items: [
         {
-          label: "Cash Desk",
+          label: t("cashDesk.title", "Cash Desk"),
           href: "/cash-desk",
           permission: "cash_desk:view",
           icon: <Banknote className="h-5 w-5" />,
@@ -211,7 +211,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       title: t("nav.admin", "Staff & RBAC"),
       items: [
         {
-          label: "Activity Logs",
+          label: t("logs.breadcrumb", "Activity Logs"),
           href: "/logs",
           permission: "audit_logs:view",
           icon: <ClipboardList className="h-5 w-5" />,

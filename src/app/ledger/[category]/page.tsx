@@ -100,7 +100,7 @@ export default function LedgerCategoryDetailPage() {
     particulars: "",
     type: "Credit" as "Credit" | "Debit",
     amount: "",
-    branch: "Tarka Main Office",
+    branch: "Tarka Urban Co-op Credit Society - Main Branch",
     paymentMode: (isDenominationsBook ? "Cash" : "Bank Transfer") as PaymentMode,
   });
   const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(

@@ -362,7 +362,7 @@ export default function CustomerDetailPage() {
       fullName: customer.fullName === customer.memberId ? "" : customer.fullName,
       mobile: customer.phone === "—" ? "" : customer.phone.replace(/\D/g, "").slice(-10),
       email: customer.email === "—" ? "" : customer.email,
-      branch: customer.branch || "Tarka Main Office",
+      branch: customer.branch || "Tarka Urban Co-op Credit Society - Main Branch",
       address: customer.address === "—" ? "" : customer.address,
       referenceMemberNumber: customer.referenceMemberNumber || "",
       referencePersonName: customer.referencePersonName || "",
@@ -390,7 +390,7 @@ export default function CustomerDetailPage() {
         full_name: cleanName,
         mobile: cleanMobile,
         email: editForm.email.trim() || null,
-        branch: editForm.branch.trim() || "Tarka Main Office",
+        branch: editForm.branch.trim() || "Tarka Urban Co-op Credit Society - Main Branch",
         address: editForm.address.trim() || null,
         reference_member_number: editForm.referenceMemberNumber.trim() || null,
         reference_person_name: editForm.referencePersonName.trim() || null,
@@ -879,7 +879,7 @@ export default function CustomerDetailPage() {
                 label="Office / Branch *"
                 value={editForm.branch}
                 onChange={(e) => setEditForm({ ...editForm, branch: e.target.value })}
-                placeholder="Tarka Main Office"
+                placeholder="Tarka Urban Co-op Credit Society - Main Branch"
                 required
               />
             </div>

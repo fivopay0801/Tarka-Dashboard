@@ -367,13 +367,13 @@ export default function LoanDisbursementPage() {
   const pendingColumns: TableColumn<LoanDisbursementRecord>[] = [
     {
       key: "loanNo",
-      header: "Loan No",
+      header: t("disbursements.colLoanNo", "Loan No"),
       sortable: true,
       render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
     },
     {
       key: "memberName",
-      header: "Member",
+      header: t("disbursements.colMember", "Member"),
       render: (_, row) => (
         <div>
           <p className="font-bold text-neutral-900">{row.memberName}</p>
@@ -385,7 +385,7 @@ export default function LoanDisbursementPage() {
     },
     {
       key: "schemeName",
-      header: "Loan & Approval",
+      header: t("disbursements.colLoanApproval", "Loan & Approval"),
       render: (_, row) => (
         <div>
           <p className="font-medium text-neutral-800">{row.schemeName}</p>
@@ -397,7 +397,7 @@ export default function LoanDisbursementPage() {
     },
     {
       key: "netDisbursementAmount",
-      header: "Net Payable",
+      header: t("disbursements.colNetPayable", "Net Payable"),
       render: (_, row) => (
         <div>
           <p className="font-extrabold text-emerald-700">{formatINR(row.netDisbursementAmount)}</p>
@@ -409,7 +409,7 @@ export default function LoanDisbursementPage() {
     },
     {
       key: "status",
-      header: "Status",
+      header: t("disbursements.colStatus", "Status"),
       render: () => (
         <Badge dot variant="warning">
           Pending Recording
@@ -418,7 +418,7 @@ export default function LoanDisbursementPage() {
     },
     {
       key: "id",
-      header: "Action",
+      header: t("disbursements.colAction", "Action"),
       render: (_, row) => (
         <Button
           size="sm"
@@ -435,12 +435,12 @@ export default function LoanDisbursementPage() {
   const historyColumns: TableColumn<LoanDisbursementRecord>[] = [
     {
       key: "loanNo",
-      header: "Loan No",
+      header: t("disbursements.colLoanNo", "Loan No"),
       render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
     },
     {
       key: "paidToName",
-      header: "Paid To (To Whom)",
+      header: t("disbursements.colPaidTo", "Paid To (To Whom)"),
       render: (_, row) => (
         <div>
           <p className="font-bold text-neutral-900">{row.paidToName || row.memberName}</p>
@@ -452,7 +452,7 @@ export default function LoanDisbursementPage() {
     },
     {
       key: "netDisbursementAmount",
-      header: "Amount Paid",
+      header: t("disbursements.colAmountPaid", "Amount Paid"),
       render: (_, row) => (
         <span className="font-extrabold text-neutral-900">
           {formatINR(row.disbursedAmount ?? row.netDisbursementAmount)}
@@ -461,12 +461,12 @@ export default function LoanDisbursementPage() {
     },
     {
       key: "payoutMethod",
-      header: "Mode",
+      header: t("disbursements.colMode", "Mode"),
       render: (v) => <Badge variant="info">{String(v || "-")}</Badge>,
     },
     {
       key: "utrReference",
-      header: "Transaction ID",
+      header: t("disbursements.colTransactionId", "Transaction ID"),
       render: (_, row) => (
         <div className="text-xs">
           <p className="font-mono font-bold text-primary-700">{row.utrReference || "-"}</p>
@@ -476,7 +476,7 @@ export default function LoanDisbursementPage() {
     },
     {
       key: "disbursedAt",
-      header: "Recorded On",
+      header: t("disbursements.colRecordedOn", "Recorded On"),
       render: (_, row) => (
         <div className="text-xs">
           <p className="font-medium text-neutral-800">{row.disbursedAt || "-"}</p>
@@ -486,7 +486,7 @@ export default function LoanDisbursementPage() {
     },
     {
       key: "id",
-      header: "Voucher",
+      header: t("disbursements.colVoucher", "Voucher"),
       render: (_, row) => (
         <button
           type="button"
@@ -506,25 +506,25 @@ export default function LoanDisbursementPage() {
 
   const kpis = [
     {
-      label: "Pending Disbursement Records",
+      label: t("disbursements.pendingRecords", "Pending Disbursement Records"),
       value: String(records.filter((r) => r.status === "Pending Disbursement").length),
-      sub: "Approved loans awaiting entry",
+      sub: t("disbursements.pendingRecordsSub", "Approved loans awaiting entry"),
       cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/70 border-amber-200/80",
       iconClass: "bg-amber-100 text-amber-700",
       icon: <Clock className="h-4 w-4" />,
     },
     {
-      label: "Pending Amount",
+      label: t("disbursements.pendingAmount", "Pending Amount"),
       value: formatINR(pendingTotalAmount),
-      sub: "Net payable across pending queue",
+      sub: t("disbursements.pendingAmountSub", "Net payable across pending queue"),
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
       iconClass: "bg-blue-100 text-primary-700",
       icon: <Banknote className="h-4 w-4" />,
     },
     {
-      label: "Recorded Disbursements",
+      label: t("disbursements.recordedDisbursements", "Recorded Disbursements"),
       value: formatINR(disbursedTotalAmount),
-      sub: `${records.filter((r) => r.status === "Disbursed").length} recorded payouts`,
+      sub: `${records.filter((r) => r.status === "Disbursed").length} ${t("disbursements.recordedPayoutsSuffix", "recorded payouts")}`,
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/70 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
       icon: <CheckCircle2 className="h-4 w-4" />,
@@ -580,9 +580,14 @@ export default function LoanDisbursementPage() {
                 { label: t("nav.disbursements", "Loan Disbursement") },
               ]}
             />
-            <h1 className="text-2xl font-extrabold text-white">Loan Disbursement Register</h1>
+            <h1 className="text-2xl font-extrabold text-white">
+              {t("disbursements.title", "Loan Disbursement Register")}
+            </h1>
             <p className="text-sm text-blue-100">
-              Record disbursement details for approved loans — recipient (to whom), amount paid, mode, and transaction ID.
+              {t(
+                "disbursements.subtitle",
+                "Record disbursement details for approved loans — recipient (to whom), amount paid, mode, and transaction ID."
+              )}
             </p>
           </div>
 
@@ -593,7 +598,7 @@ export default function LoanDisbursementPage() {
               icon={<FileText className="h-4 w-4" />}
               onClick={() => handleExport("pdf")}
             >
-              Export PDF
+              {t("disbursements.exportPdf", "Export PDF")}
             </Button>
             <Button
               size="sm"
@@ -601,7 +606,7 @@ export default function LoanDisbursementPage() {
               icon={<FileSpreadsheet className="h-4 w-4" />}
               onClick={() => handleExport("excel")}
             >
-              Export Excel
+              {t("disbursements.exportExcel", "Export Excel")}
             </Button>
             <Button
               size="sm"
@@ -609,7 +614,7 @@ export default function LoanDisbursementPage() {
               icon={<Download className="h-4 w-4" />}
               onClick={() => handleExport("csv")}
             >
-              Export CSV
+              {t("disbursements.exportCsv", "Export CSV")}
             </Button>
           </div>
         </div>
@@ -631,7 +636,10 @@ export default function LoanDisbursementPage() {
 
         <Card className="rounded-2xl">
           <Input
-            placeholder="Search by loan number, member name, recipient, member ID, or transaction ID..."
+            placeholder={t(
+              "disbursements.searchPlaceholder",
+              "Search by loan number, member name, recipient, member ID, or transaction ID..."
+            )}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             leftIcon={<Search className="h-4 w-4" />}
@@ -645,28 +653,28 @@ export default function LoanDisbursementPage() {
             tabs={[
               {
                 id: "pending",
-                label: "Pending Recording",
+                label: t("disbursements.tabPending", "Pending Recording"),
                 badge: pendingList.length,
                 content: (
                   <div className="pt-2">
                     <Table
                       data={pendingList}
                       columns={pendingColumns}
-                      emptyMessage="All approved loans have disbursement recorded"
+                      emptyMessage={t("disbursements.emptyPending", "All approved loans have disbursement recorded")}
                     />
                   </div>
                 ),
               },
               {
                 id: "history",
-                label: "Recorded Disbursements",
+                label: t("disbursements.tabHistory", "Recorded Disbursements"),
                 badge: historyList.length,
                 content: (
                   <div className="pt-2">
                     <Table
                       data={historyList}
                       columns={historyColumns}
-                      emptyMessage="No disbursements recorded yet"
+                      emptyMessage={t("disbursements.emptyHistory", "No disbursements recorded yet")}
                     />
                   </div>
                 ),

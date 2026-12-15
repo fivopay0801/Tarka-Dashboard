@@ -195,7 +195,7 @@ export default function GoldLoansPage() {
   const columns: TableColumn<GoldLoanRecord>[] = [
     {
       key: "loanNo",
-      header: "Loan / Khata No",
+      header: t("goldLoans.colLoanKhata", "Loan / Khata No"),
       sortable: true,
       render: (v, row) => (
         <div>
@@ -208,7 +208,7 @@ export default function GoldLoansPage() {
     },
     {
       key: "memberName",
-      header: "Member",
+      header: t("goldLoans.colMember", "Member"),
       render: (_, row) => (
         <div>
           <p className="font-bold text-neutral-900">{row.memberName}</p>
@@ -218,7 +218,7 @@ export default function GoldLoansPage() {
     },
     {
       key: "ornamentSummary",
-      header: "Pledged Gold",
+      header: t("goldLoans.colPledgedGold", "Pledged Gold"),
       render: (_, row) => (
         <div>
           <p className="font-medium text-neutral-800">{row.ornamentSummary}</p>
@@ -230,7 +230,7 @@ export default function GoldLoansPage() {
     },
     {
       key: "outstandingPrincipal",
-      header: "Principal Bal.",
+      header: t("goldLoans.colPrincipalBal", "Principal Bal."),
       render: (v, row) => (
         <div>
           <span className="font-extrabold text-neutral-900">{formatINR(Number(v))}</span>
@@ -240,7 +240,7 @@ export default function GoldLoansPage() {
     },
     {
       key: "interestRatePA",
-      header: "Interest (P.A.)",
+      header: t("goldLoans.colInterestPa", "Interest (P.A.)"),
       render: (_, row) => (
         <div>
           <p className="font-semibold">{row.interestRatePA}% P.A.</p>
@@ -250,7 +250,7 @@ export default function GoldLoansPage() {
     },
     {
       key: "disbursedAt",
-      header: "Disbursed / Year",
+      header: t("goldLoans.colDisbursedYear", "Disbursed / Year"),
       render: (v) => {
         const fy = getDisbursementFY(v ? String(v) : null);
         return (
@@ -268,7 +268,7 @@ export default function GoldLoansPage() {
     { key: "nextDueDate", header: "Next Due", render: (v) => formatDateIN(String(v)) },
     {
       key: "status",
-      header: "Status",
+      header: t("common.status", "Status"),
       render: (v, row) => (
         <div className="space-y-1">
           <Badge
@@ -304,7 +304,7 @@ export default function GoldLoansPage() {
     },
     {
       key: "id",
-      header: "Action",
+      header: t("common.actions", "Action"),
       render: (_, row) => (
         <Link
           href={`/gold-loans/${row.id}`}
@@ -442,12 +442,12 @@ export default function GoldLoansPage() {
         </div>
 
         <TrendChartCard
-          title="Gold Loan Disbursement & Interest Trend (₹)"
-          subtitle="Monitor loan book and monthly interest collections by week or month"
+          title={t("goldLoans.trendTitle", "Gold Loan Disbursement & Interest Trend (₹)")}
+          subtitle={t("goldLoans.trendSubtitle", "Monitor loan book and monthly interest collections by week or month")}
           weeklyData={trendData.weekly}
           monthlyData={trendData.monthly}
-          primaryLabel="Loan Book (₹L)"
-          secondaryLabel="Interest Collected (₹L)"
+          primaryLabel={t("goldLoans.loanBookLabel", "Loan Book (₹L)")}
+          secondaryLabel={t("goldLoans.interestCollectedLabel", "Interest Collected (₹L)")}
           primaryColor="#E67E17"
           secondaryColor="#0B8A3E"
           valuePrefix="₹"
@@ -465,7 +465,9 @@ export default function GoldLoansPage() {
           />
           {availableFYs.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-xs font-bold text-neutral-500">Disbursement Year:</span>
+              <span className="text-xs font-bold text-neutral-500">
+                {t("goldLoans.disbursementYear", "Disbursement Year:")}
+              </span>
               <button
                 type="button"
                 onClick={() => setSelectedFY("ALL")}
@@ -475,7 +477,7 @@ export default function GoldLoansPage() {
                     : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
                 }`}
               >
-                All ({loans.length})
+                {t("goldLoans.allYears", "All")} ({loans.length})
               </button>
               {availableFYs.map((fy) => (
                 <button

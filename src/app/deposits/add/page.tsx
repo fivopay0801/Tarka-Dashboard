@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Info, Landmark, ShieldCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import { TransactionSuccessAnimation } from "@/components/ui/TransactionSuccessAnimation";
 import {
   Breadcrumbs,
   buildPaymentDetailsPayload,
@@ -66,6 +67,7 @@ export default function AddDepositPage() {
   const [selectedProductId, setSelectedProductId] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [successAnim, setSuccessAnim] = useState<{ title: string; amount: string; subtitle: string } | null>(null);
 
   const [form, setForm] = useState({
     memberId: "",
@@ -221,7 +223,11 @@ export default function AddDepositPage() {
         type: "success",
         message: `Fixed Deposit ${created.fd_number} booked successfully (${form.paymentMode})`,
       });
-      router.push("/deposits");
+      setSuccessAnim({
+        title: t("deposits.bookNewFd", "Book New FD"),
+        amount: formatINR(Number(form.principal) || 0),
+        subtitle: `${created.fd_number} • ${form.paymentMode}`,
+      });
     } catch (err) {
       addToast({
         type: "error",
@@ -299,7 +305,7 @@ export default function AddDepositPage() {
             <Card className="rounded-2xl space-y-5 border-t-4 border-t-violet-500">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Select
-                  label="Member *"
+                  label={t("deposits.addMemberLabel", "Member *")}
                   searchable
                   value={form.memberId}
                   onChange={(e) => setForm({ ...form, memberId: e.target.value })}
@@ -309,7 +315,7 @@ export default function AddDepositPage() {
                   }))}
                 />
                 <Select
-                  label="FD Product / Scheme *"
+                  label={t("deposits.addSchemeLabel", "FD Product / Scheme *")}
                   value={selectedProduct?.id || ""}
                   onChange={(e) => handleProductChange(e.target.value)}
                   options={products.map((p) => ({
@@ -344,7 +350,7 @@ export default function AddDepositPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <Input
-                  label="Deposit Amount (₹) *"
+                  label={t("deposits.addDepositAmount", "Deposit Amount (₹) *")}
                   type="number"
                   min={selectedProduct?.minAmount || 1}
                   max={selectedProduct?.maxAmount ?? undefined}
@@ -354,19 +360,19 @@ export default function AddDepositPage() {
                   required
                 />
                 <Input
-                  label="Tenure (Months)"
+                  label={t("deposits.addTenureMonths", "Tenure (Months)")}
                   value={selectedProduct ? `${selectedProduct.tenureMonths} Months` : "—"}
                   disabled
                   helperText="Locked by selected product"
                 />
                 <Input
-                  label="Interest Rate (% P.A.)"
+                  label={t("deposits.addInterestRatePa", "Interest Rate (% P.A.)")}
                   value={selectedProduct ? `${selectedProduct.interestRatePA}% P.A.` : "—"}
                   disabled
                   helperText="Locked by selected product"
                 />
                 <Select
-                  label="Interest Payout Mode"
+                  label={t("deposits.addPayoutModeLabel", "Interest Payout Mode")}
                   value={form.payoutFrequency}
                   onChange={(e) =>
                     setForm({ ...form, payoutFrequency: e.target.value as "maturity" | "monthly" })
@@ -377,7 +383,7 @@ export default function AddDepositPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Select
-                  label="Branch Receipt / Payment Mode *"
+                  label={t("deposits.addPaymentModeLabel", "Branch Receipt / Payment Mode *")}
                   value={form.paymentMode}
                   onChange={(e) => setForm({ ...form, paymentMode: e.target.value as PaymentMode })}
                   options={[
@@ -388,8 +394,8 @@ export default function AddDepositPage() {
                   ]}
                 />
                 <Input
-                  label="Nominee Name"
-                  placeholder="Optional nominee full name"
+                  label={t("deposits.addNomineeLabel", "Nominee Name")}
+                  placeholder={t("deposits.addNomineePh", "Optional nominee full name")}
                   value={form.nominee}
                   onChange={(e) => setForm({ ...form, nominee: e.target.value })}
                 />
@@ -398,25 +404,33 @@ export default function AddDepositPage() {
               {selectedProduct && (
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 rounded-2xl border border-blue-200/80 bg-blue-50/40 p-4">
                   <div>
-                    <p className="text-[11px] font-semibold text-neutral-500">Principal Amount</p>
+                    <p className="text-[11px] font-semibold text-neutral-500">
+                      {t("deposits.addPrincipalAmount", "Principal Amount")}
+                    </p>
                     <p className="text-base font-extrabold text-neutral-900 mt-0.5">
                       {formatINR(principalNum)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-semibold text-neutral-500">Expected Total Interest</p>
+                    <p className="text-[11px] font-semibold text-neutral-500">
+                      {t("deposits.addExpectedInterest", "Expected Total Interest")}
+                    </p>
                     <p className="text-base font-extrabold text-primary-700 mt-0.5">
                       {formatINR(expectedInterest)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-semibold text-neutral-500">Maturity Value</p>
+                    <p className="text-[11px] font-semibold text-neutral-500">
+                      {t("deposits.addMaturityValue", "Maturity Value")}
+                    </p>
                     <p className="text-base font-extrabold text-emerald-700 mt-0.5">
                       {formatINR(maturityAmount)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-semibold text-neutral-500">Maturity Date</p>
+                    <p className="text-[11px] font-semibold text-neutral-500">
+                      {t("deposits.addMaturityDate", "Maturity Date")}
+                    </p>
                     <p className="text-base font-bold text-neutral-900 mt-0.5">
                       {estimatedMaturityDate}
                     </p>
@@ -455,6 +469,16 @@ export default function AddDepositPage() {
             </Card>
           </form>
         )}
+        <TransactionSuccessAnimation
+          isOpen={Boolean(successAnim)}
+          title={successAnim?.title || ""}
+          amount={successAnim?.amount}
+          subtitle={successAnim?.subtitle}
+          onClose={() => {
+            setSuccessAnim(null);
+            router.push("/deposits");
+          }}
+        />
       </div>
     </DashboardLayout>
   );

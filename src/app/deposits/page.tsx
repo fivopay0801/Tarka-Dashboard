@@ -410,7 +410,7 @@ export default function DepositsPage() {
     {
       label: t("deposits.totalMembersBase", "Unique FD Depositors"),
       value: String(new Set(deposits.map((d) => d.memberId)).size),
-      sub: "Members holding FDs",
+      sub: t("deposits.membersHoldingFds", "Members holding FDs"),
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/70 border-blue-200/80",
       iconClass: "bg-blue-100 text-blue-700",
       icon: <Users className="h-4 w-4" />,
@@ -432,7 +432,7 @@ export default function DepositsPage() {
                 className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
                 icon={<PackagePlus className="h-4 w-4" />}
               >
-                FD Products
+                {t("deposits.fdProductsBtn", "FD Products")}
               </Button>
             </Link>
             {canManageDeposits && (
@@ -464,12 +464,12 @@ export default function DepositsPage() {
         </div>
 
         <TrendChartCard
-          title="Fixed Deposit Trend (₹)"
-          subtitle="Monitor FD corpus growth and active accounts by week or month"
+          title={t("deposits.trendTitle", "Fixed Deposit Trend (₹)")}
+          subtitle={t("deposits.trendSubtitle", "Monitor FD corpus growth and active accounts by week or month")}
           weeklyData={trendData.weekly}
           monthlyData={trendData.monthly}
-          primaryLabel="FD Corpus (₹)"
-          secondaryLabel="Active Accounts"
+          primaryLabel={t("deposits.fdCorpusLabel", "FD Corpus (₹)")}
+          secondaryLabel={t("deposits.activeAccountsLabel", "Active Accounts")}
           primaryColor="#7C3AED"
           secondaryColor="#0B8A3E"
           icon={<Landmark className="h-4 w-4" />}
@@ -486,20 +486,30 @@ export default function DepositsPage() {
             />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 bg-neutral-100 p-1 rounded-xl">
-            {(["ALL", "Active", "Matured", "Premature Closed"] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  statusFilter === st
-                    ? "bg-white text-primary-700 shadow-xs"
-                    : "text-neutral-600 hover:text-neutral-900"
-                }`}
-              >
-                {st === "ALL" ? "All" : st}
-              </button>
-            ))}
+            {(["ALL", "Active", "Matured", "Premature Closed"] as const).map((st) => {
+              const stLabel =
+                st === "ALL"
+                  ? t("deposits.statusAll", "All")
+                  : st === "Active"
+                    ? t("deposits.statusActive", "Active")
+                    : st === "Matured"
+                      ? t("deposits.statusMatured", "Matured")
+                      : t("deposits.statusPrematureClosed", "Premature Closed");
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    statusFilter === st
+                      ? "bg-white text-primary-700 shadow-xs"
+                      : "text-neutral-600 hover:text-neutral-900"
+                  }`}
+                >
+                  {stLabel}
+                </button>
+              );
+            })}
           </div>
         </Card>
 

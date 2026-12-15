@@ -100,7 +100,7 @@ export default function LedgerPage() {
     particulars: "",
     type: "Credit" as "Credit" | "Debit",
     amount: "",
-    branch: "Tarka Main Office",
+    branch: "Tarka Urban Co-op Credit Society - Main Branch",
     paymentMode: "Bank Transfer" as PaymentMode,
   });
   const [cashDenominations, setCashDenominations] = useState<CashDenominationsPayload>(
@@ -330,25 +330,25 @@ export default function LedgerPage() {
 
   const summaryCards = [
     {
-      label: "Total Money In (Credits)",
+      label: t("ledger.totalMoneyIn", "Total Money In (Credits)"),
       value: formatINR(consolidated.totalCredits),
-      sub: `From ${consolidated.count} recorded entries`,
+      sub: `${consolidated.count} ${t("ledger.entries", "entries")}`,
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/60 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
       icon: <ArrowDownLeft className="h-4 w-4" />,
     },
     {
-      label: "Total Money Out (Debits)",
+      label: t("ledger.totalMoneyOut", "Total Money Out (Debits)"),
       value: formatINR(consolidated.totalDebits),
-      sub: "Loans given, payouts & expenses",
+      sub: t("ledger.totalMoneyOutSub", "Loans given, payouts & expenses"),
       cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/60 border-amber-200/80",
       iconClass: "bg-amber-100 text-amber-700",
       icon: <ArrowUpRight className="h-4 w-4" />,
     },
     {
-      label: "Net Ledger Movement",
+      label: t("ledger.netMovement", "Net Ledger Movement"),
       value: formatINR(Math.abs(consolidated.netBalance)),
-      sub: `${consolidated.netBalance >= 0 ? "Net Inflow" : "Net Outflow"} • not physical cash • ${dateRangeLabel}`,
+      sub: `${consolidated.netBalance >= 0 ? "Net Inflow" : "Net Outflow"} • ${dateRangeLabel}`,
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/60 border-blue-200/80",
       iconClass: "bg-blue-100 text-primary-700",
       icon: <BookOpen className="h-4 w-4" />,
@@ -369,7 +369,7 @@ export default function LedgerPage() {
             />
             <h1 className="text-2xl font-extrabold text-white">{t("ledger.title", "Society Account Books")}</h1>
             <p className="text-sm text-blue-100">
-              See your total money in and out, then click any book below to view its entries.
+              {t("ledger.subtitleSelect", "See your total money in and out, then click any book below to view its entries.")}
             </p>
           </div>
 
@@ -379,7 +379,7 @@ export default function LedgerPage() {
               className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/25 bg-white/15 px-3 text-xs font-bold text-white hover:bg-white/25"
             >
               <Banknote className="h-4 w-4" />
-              Cash Desk
+              {t("cashDesk.title", "Cash Desk")}
             </Link>
             <Button
               size="sm"
@@ -409,7 +409,7 @@ export default function LedgerPage() {
               icon={<Plus className="h-4 w-4" />}
               onClick={() => setVoucherOpen(true)}
             >
-              Add New Entry
+              {t("ledger.addNewEntry", "Add New Entry")}
             </Button>
           </div>
         </div>
@@ -435,13 +435,13 @@ export default function LedgerPage() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-neutral-600 mr-1 flex items-center gap-1.5">
               <Calendar className="h-3.5 w-3.5 text-primary-600" />
-              Show for Period:
+              {t("ledger.showForPeriod", "Show for Period:")}
             </span>
             {[
-              { label: "All Dates", action: () => applyDatePreset("all"), active: !fromDate && !toDate },
-              { label: "Today", action: () => applyDatePreset("today"), active: fromDate === todayStr && toDate === todayStr },
-              { label: "Last 7 Days", action: () => applyDatePreset("7d"), active: fromDate === d7Range.from && toDate === d7Range.to },
-              { label: "This Month", action: () => applyDatePreset("month"), active: fromDate === monthRange.from && toDate === monthRange.to },
+              { label: t("ledger.allDates", "All Dates"), action: () => applyDatePreset("all"), active: !fromDate && !toDate },
+              { label: t("ledger.today", "Today"), action: () => applyDatePreset("today"), active: fromDate === todayStr && toDate === todayStr },
+              { label: t("ledger.last7Days", "Last 7 Days"), action: () => applyDatePreset("7d"), active: fromDate === d7Range.from && toDate === d7Range.to },
+              { label: t("ledger.thisMonth", "This Month"), action: () => applyDatePreset("month"), active: fromDate === monthRange.from && toDate === monthRange.to },
             ].map((preset) => (
               <button
                 key={preset.label}
@@ -493,9 +493,9 @@ export default function LedgerPage() {
         {/* Clean, Friendly Account Book Tiles */}
         <div className="space-y-3">
           <div>
-            <h2 className="text-base font-extrabold text-neutral-900">Choose a Ledger Book to Open</h2>
+            <h2 className="text-base font-extrabold text-neutral-900">{t("ledger.chooseBook", "Choose a Ledger Book to Open")}</h2>
             <p className="text-xs text-neutral-500 mt-0.5">
-              Tap any card below to view entries only for that book
+              {t("ledger.chooseBookSub", "Tap any card below to view entries only for that book")}
             </p>
           </div>
 
@@ -524,21 +524,21 @@ export default function LedgerPage() {
 
                   <div className="rounded-xl bg-neutral-50/90 px-3.5 py-2.5 flex items-center justify-between text-xs">
                     <div>
-                      <span className="text-neutral-500 block text-[11px]">Money In</span>
+                      <span className="text-neutral-500 block text-[11px]">{t("ledger.moneyIn", "Money In")}</span>
                       <span className="font-bold text-emerald-700 text-sm">{formatINR(stat.credits)}</span>
                     </div>
                     <div className="text-right">
-                      <span className="text-neutral-500 block text-[11px]">Money Out</span>
+                      <span className="text-neutral-500 block text-[11px]">{t("ledger.moneyOut", "Money Out")}</span>
                       <span className="font-bold text-neutral-800 text-sm">{formatINR(stat.debits)}</span>
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between text-xs pt-0.5">
                     <span className="text-neutral-500 font-medium">
-                      {stat.count} {stat.count === 1 ? "entry" : "entries"}
+                      {stat.count} {stat.count === 1 ? t("ledger.entry", "entry") : t("ledger.entries", "entries")}
                     </span>
                     <span className="inline-flex items-center gap-1 font-bold text-primary-700 group-hover:gap-1.5 transition-all">
-                      View Entries
+                      {t("ledger.viewEntries", "View Entries")}
                       <ChevronRight className="h-4 w-4" />
                     </span>
                   </div>
@@ -550,8 +550,8 @@ export default function LedgerPage() {
 
         {/* Cashflow Trend Overview */}
         <TrendChartCard
-          title="Monthly Money In vs Money Out (₹)"
-          subtitle="Track overall inflows and payouts over time"
+          title={t("ledger.chartTitle", "Monthly Money In vs Money Out (₹)")}
+          subtitle={t("ledger.chartSubtitle", "Track overall inflows and payouts over time")}
           weeklyData={trendData.weekly}
           monthlyData={trendData.monthly}
           primaryLabel="Money In (₹L)"

@@ -191,7 +191,7 @@ export default function RbacMatrixPage() {
                 icon={<RotateCcw className="h-3.5 w-3.5" />}
                 onClick={handleResetDefaults}
               >
-                Reset Defaults
+                {t("rbac.resetDefaults", "Reset Defaults")}
               </Button>
               <Button
                 size="sm"
@@ -200,7 +200,7 @@ export default function RbacMatrixPage() {
                 icon={<Plus className="h-4 w-4" />}
                 onClick={() => setIsCreateOpen(true)}
               >
-                Create Role
+                {t("rbac.createRole", "Create Role")}
               </Button>
               <Button
                 disabled={isSaving}
@@ -218,7 +218,9 @@ export default function RbacMatrixPage() {
                   }
                 }}
               >
-                {isEditing ? "Save & Lock" : "Edit Access"}
+                {isEditing
+                  ? t("rbac.saveExitEdit", "Save & Lock")
+                  : t("rbac.editPermissions", "Edit Access")}
               </Button>
             </div>
           )}
@@ -289,7 +291,7 @@ export default function RbacMatrixPage() {
               Edit Mode Active — Toggle screen views or actions below. Screen toggles update sidebar navigation and page access immediately.
             </p>
             <Button size="sm" variant="outline" onClick={handleGrantAllManager}>
-              Allow All for Manager
+              {t("rbac.allowAllManager", "Allow All for Manager")}
             </Button>
           </div>
         )}
@@ -316,8 +318,8 @@ export default function RbacMatrixPage() {
             <table className="w-full text-left border-collapse">
               <thead className="bg-neutral-50 border-b border-border-light text-xs font-bold uppercase text-neutral-600">
                 <tr>
-                  <th className="px-6 py-3 min-w-60">Screen &amp; Permission</th>
-                  <th className="px-4 py-3 whitespace-nowrap">Access Type</th>
+                  <th className="px-6 py-3 min-w-60">{t("rbac.colScreenPermission", "Screen & Permission")}</th>
+                  <th className="px-4 py-3 whitespace-nowrap">{t("rbac.colAccessType", "Access Type")}</th>
                   {roles.map((role) => (
                     <th key={role.id} className="px-5 py-3 text-center whitespace-nowrap">
                       {role.isSystem ? t(`roles.${role.id}`, role.label) : role.label}
@@ -414,10 +416,10 @@ export default function RbacMatrixPage() {
           footer={
             <>
               <Button variant="outline" onClick={() => setIsCreateOpen(false)}>
-                Cancel
+                {t("common.cancel", "Cancel")}
               </Button>
               <Button type="submit" form="create-role-form">
-                Create Role
+                {t("rbac.createRole", "Create Role")}
               </Button>
             </>
           }

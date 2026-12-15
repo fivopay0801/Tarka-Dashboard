@@ -44,7 +44,7 @@ export default function AddEmployeePage() {
       "branch_manager",
     department: "Society Operations",
     designation: "",
-    branch: "Tarka Main Office",
+    branch: "Tarka Urban Co-op Credit Society - Main Branch",
     dateOfJoining: "",
     employmentType: "Full-Time" as "Full-Time" | "Contract",
   });
@@ -400,7 +400,7 @@ export default function AddEmployeePage() {
                 disabled={step === 0}
                 onClick={() => setStep((s) => Math.max(0, s - 1))}
               >
-                Previous
+                {t("employees.previous", "Previous")}
               </Button>
               {step < STEPS.length - 1 ? (
                 <Button
@@ -411,7 +411,7 @@ export default function AddEmployeePage() {
                     setStep((s) => Math.min(STEPS.length - 1, s + 1));
                   }}
                 >
-                  Next Step
+                  {t("employees.nextStep", "Next Step")}
                 </Button>
               ) : (
                 <Button
@@ -421,7 +421,9 @@ export default function AddEmployeePage() {
                   disabled={isSubmitting}
                   icon={<CheckCircle2 className="h-4 w-4" />}
                 >
-                  {isSubmitting ? "Creating Employee..." : "Create Employee"}
+                  {isSubmitting
+                    ? t("employees.creatingEmployee", "Creating Employee...")
+                    : t("employeeAdd.createEmployee", "Create Employee")}
                 </Button>
               )}
             </div>

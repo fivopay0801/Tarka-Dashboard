@@ -332,9 +332,9 @@ export default function DashboardPage() {
                 <p className="text-xs font-bold text-neutral-700 leading-tight">{card.title}</p>
               </div>
 
-              <div className="flex items-end justify-between gap-2">
-                <div>
-                  <p className="text-2xl font-extrabold text-neutral-900 tracking-tight leading-none">
+              <div className="flex items-end justify-between gap-2 min-w-0">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xl xl:text-[22px] font-extrabold text-neutral-900 tracking-tight leading-none truncate">
                     {card.value}
                   </p>
                   <p
@@ -355,7 +355,7 @@ export default function DashboardPage() {
                   </p>
                 </div>
 
-                <svg viewBox="0 0 72 28" className="w-16 h-7 shrink-0" fill="none" aria-hidden="true">
+                <svg viewBox="0 0 72 28" className="w-12 h-6 shrink-0" fill="none" aria-hidden="true">
                   <path d={`${card.sparkPath} L70 28 L2 28 Z`} fill={card.fillColor} opacity="0.7" />
                   <path d={card.sparkPath} stroke={card.strokeColor} strokeWidth="2.2" strokeLinecap="round" />
                 </svg>
@@ -509,8 +509,8 @@ export default function DashboardPage() {
                     </Pie>
                   </PieChart>
                 </ResponsiveContainer>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-                  <span className="text-sm font-extrabold text-neutral-900">
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-5">
+                  <span className="text-[11px] font-extrabold text-neutral-900 leading-tight">
                     {formatINR(combinedTotal)}
                   </span>
                   <span className="text-[10px] font-semibold text-neutral-500">

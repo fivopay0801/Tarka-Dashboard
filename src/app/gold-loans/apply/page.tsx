@@ -296,7 +296,7 @@ export default function ApplyGoldLoanPage() {
           <Card className="rounded-2xl space-y-5 border-t-4 border-t-amber-500">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Select
-                label="Member *"
+                label={t("goldLoans.applyMember", "Member *")}
                 searchable
                 value={form.memberId}
                 onChange={(e) => setForm({ ...form, memberId: e.target.value })}
@@ -306,7 +306,7 @@ export default function ApplyGoldLoanPage() {
                 }))}
               />
               <Input
-                label="Requested Loan Amount (₹) *"
+                label={t("goldLoans.applyRequestedAmount", "Requested Loan Amount (₹) *")}
                 type="number"
                 min="1000"
                 placeholder="e.g. 150000"
@@ -335,10 +335,13 @@ export default function ApplyGoldLoanPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-extrabold text-neutral-900">
-                    Pledged Gold Ornaments ({ornaments.length})
+                    {t("goldLoans.applyOrnamentsTitle", "Pledged Gold Ornaments")} ({ornaments.length})
                   </h2>
                   <p className="text-xs text-neutral-500">
-                    Add each ornament with its purity, gross weight, net weight, and photo
+                    {t(
+                      "goldLoans.applyOrnamentsSub",
+                      "Add each ornament with its purity, gross weight, net weight, and photo"
+                    )}
                   </p>
                 </div>
                 <Button
@@ -349,7 +352,7 @@ export default function ApplyGoldLoanPage() {
                   icon={<Plus className="h-3.5 w-3.5" />}
                   onClick={() => setOrnaments((prev) => [...prev, createEmptyOrnament()])}
                 >
-                  Add Ornament
+                  {t("goldLoans.applyAddOrnament", "Add Ornament")}
                 </Button>
               </div>
 
@@ -358,11 +361,11 @@ export default function ApplyGoldLoanPage() {
                   <thead>
                     <tr className="border-b border-amber-200/80 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
                       <th className="py-2 pr-2">#</th>
-                      <th className="py-2 pr-2">Ornament Description *</th>
-                      <th className="py-2 pr-2 w-28">Purity *</th>
-                      <th className="py-2 pr-2 w-28">Gross Wt (g) *</th>
-                      <th className="py-2 pr-2 w-28">Net Wt (g) *</th>
-                      <th className="py-2 pr-2 w-44">Gold Photo</th>
+                      <th className="py-2 pr-2">{t("goldLoans.applyOrnamentDesc", "Ornament Description *")}</th>
+                      <th className="py-2 pr-2 w-28">{t("goldLoans.applyPurity", "Purity *")}</th>
+                      <th className="py-2 pr-2 w-28">{t("goldLoans.applyGrossWt", "Gross Wt (g) *")}</th>
+                      <th className="py-2 pr-2 w-28">{t("goldLoans.applyNetWt", "Net Wt (g) *")}</th>
+                      <th className="py-2 pr-2 w-44">{t("goldLoans.applyGoldPhoto", "Gold Photo")}</th>
                       <th className="py-2 text-right w-12"></th>
                     </tr>
                   </thead>
@@ -500,7 +503,7 @@ export default function ApplyGoldLoanPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
-                label="Monthly Interest Rate (%)"
+                label={t("goldLoans.applyMonthlyRate", "Monthly Interest Rate (%)")}
                 type="number"
                 step="0.1"
                 min="0.1"
@@ -509,7 +512,7 @@ export default function ApplyGoldLoanPage() {
                 helperText={`Default: ${baseMonthlyRate}%/mo (${interestRatePA}% P.A.) • Penalty: ${config?.overdue_monthly_rate ?? 2.5}% after ${config?.overdue_days_threshold ?? 180}d, then ${config?.second_overdue_monthly_rate ?? 3}% after ${config?.second_overdue_days_threshold ?? 365}d`}
               />
               <Input
-                label="Processing Fee (₹)"
+                label={t("goldLoans.applyProcessingFee", "Processing Fee (₹)")}
                 type="number"
                 min="0"
                 placeholder={String(Math.round(requestedNum * (processingFeePercent / 100)))}
@@ -523,22 +526,22 @@ export default function ApplyGoldLoanPage() {
             <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-4 space-y-3">
               <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-primary-800">
                 <Calendar className="h-4 w-4" />
-                <span>Branch Visit &amp; Gold Submission Schedule (Optional)</span>
+                <span>{t("goldLoans.applyVisitScheduleTitle", "Branch Visit & Gold Submission Schedule (Optional)")}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
-                  label="Preferred Visit Date"
+                  label={t("goldLoans.applyVisitDate", "Preferred Visit Date")}
                   type="date"
                   value={form.visitDate}
                   onChange={(e) => setForm({ ...form, visitDate: e.target.value })}
-                  helperText="Leave blank if gold is already submitted at counter"
+                  helperText={t("goldLoans.applyVisitDateHelp", "Leave blank if gold is already submitted at counter")}
                 />
                 <Select
-                  label="Preferred Time Slot"
+                  label={t("goldLoans.applyVisitSlot", "Preferred Time Slot")}
                   value={form.visitSlot}
                   onChange={(e) => setForm({ ...form, visitSlot: e.target.value })}
                   options={[
-                    { label: "Select time slot (optional)", value: "" },
+                    { label: t("goldLoans.applyVisitSlotPlaceholder", "Select time slot (optional)"), value: "" },
                     { label: "10:30 AM – 11:30 AM", value: "10:30 AM – 11:30 AM" },
                     { label: "11:30 AM – 12:30 PM", value: "11:30 AM – 12:30 PM" },
                     { label: "12:30 PM – 01:30 PM", value: "12:30 PM – 01:30 PM" },
@@ -552,10 +555,12 @@ export default function ApplyGoldLoanPage() {
 
             <div className="flex justify-end gap-3 pt-4 border-t border-border-light">
               <Button type="button" variant="outline" onClick={() => router.push("/gold-loans")}>
-                Cancel
+                {t("common.cancel", "Cancel")}
               </Button>
               <Button type="submit" disabled={isSubmitting} icon={<CheckCircle2 className="h-4 w-4" />}>
-                {isSubmitting ? "Submitting..." : "Submit Gold Loan Application"}
+                {isSubmitting
+                  ? t("goldLoans.applySubmitting", "Submitting...")
+                  : t("goldLoans.applySubmitBtn", "Submit Gold Loan Application")}
               </Button>
             </div>
           </Card>

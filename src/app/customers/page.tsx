@@ -69,7 +69,7 @@ export default function CustomersPage() {
   const columns: TableColumn<CustomerRecord>[] = [
     {
       key: "memberId",
-      header: "Member / Khata ID",
+      header: t("customers.colMemberKhataId", "Member / Khata ID"),
       sortable: true,
       render: (v, row) => (
         <div>
@@ -82,7 +82,7 @@ export default function CustomersPage() {
     },
     {
       key: "fullName",
-      header: "Member Name",
+      header: t("customers.colMemberName", "Member Name"),
       sortable: true,
       render: (_, row) => {
         const initials = row.fullName
@@ -106,7 +106,7 @@ export default function CustomersPage() {
     },
     {
       key: "aadhaarMasked",
-      header: "KYC IDs",
+      header: t("customers.colKycIds", "KYC IDs"),
       render: (_, row) => (
         <span className="font-mono text-xs text-neutral-600">
           {row.aadhaarMasked} • {row.panMasked}
@@ -115,7 +115,7 @@ export default function CustomersPage() {
     },
     {
       key: "kycStatus",
-      header: "KYC Status",
+      header: t("customers.colKycStatus", "KYC Status"),
       render: (v) => (
         <Badge dot variant={v === "Verified" ? "success" : v === "Pending" ? "warning" : "error"}>
           {String(v)}
@@ -124,17 +124,17 @@ export default function CustomersPage() {
     },
     {
       key: "sharesCount",
-      header: "Holdings",
+      header: t("customers.colHoldings", "Holdings"),
       render: (_, row) => (
         <span className="text-xs font-medium text-neutral-700">
           {row.sharesCount} Shares • {row.fdCount} FD • {row.goldLoanCount} Gold
         </span>
       ),
     },
-    { key: "joinedAt", header: "Joined", render: (v) => formatDateIN(String(v)) },
+    { key: "joinedAt", header: t("customers.colJoined", "Joined"), render: (v) => formatDateIN(String(v)) },
     {
       key: "id",
-      header: "Action",
+      header: t("customers.colAction", "Action"),
       render: (_, row) => (
         <Link
           href={`/customers/${row.id}`}
@@ -216,12 +216,12 @@ export default function CustomersPage() {
         </div>
 
         <TrendChartCard
-          title="Member Onboarding & KYC Trend"
-          subtitle="Track new members and verified KYC progress by week or month"
+          title={t("customers.trendTitle", "Member Onboarding & KYC Trend")}
+          subtitle={t("customers.trendSubtitle", "Track new members and verified KYC progress by week or month")}
           weeklyData={trendData.weekly}
           monthlyData={trendData.monthly}
-          primaryLabel="Onboarded"
-          secondaryLabel="KYC Verified"
+          primaryLabel={t("customers.onboardedLabel", "Onboarded")}
+          secondaryLabel={t("customers.kycVerifiedLabel", "KYC Verified")}
           primaryColor="#1D5BF2"
           secondaryColor="#0B8A3E"
           icon={<Users className="h-4 w-4" />}

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Badge, Breadcrumbs, Button, Card, Table, type TableColumn } from "@/components/ui";
+import { useLanguage } from "@/context/LanguageContext";
 import { exportToCsv, exportToExcel, exportToPdf, type ExportColumn } from "@/lib/reportExport";
 import { formatINR } from "@/lib/utils";
 import { tarkaApi } from "@/services/tarkaApi";
@@ -224,6 +225,7 @@ function getExportRow(row: AuditLogRecord) {
 }
 
 export default function LogsPage() {
+  const { t } = useLanguage();
   const [draftFilters, setDraftFilters] = useState<LogFilters>(EMPTY_FILTERS);
   const [filters, setFilters] = useState<LogFilters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
@@ -323,7 +325,7 @@ export default function LogsPage() {
   const columns: TableColumn<AuditLogRecord>[] = [
     {
       key: "created_at",
-      header: "Time",
+      header: t("logs.colTime", "Time"),
       render: (_, row) => (
         <span className="text-xs tabular-nums">
           {formatTimestamp(row.created_at || row.createdAt || "")}
@@ -332,7 +334,7 @@ export default function LogsPage() {
     },
     {
       key: "actor_name",
-      header: "Staff member",
+      header: t("logs.colStaffMember", "Staff member"),
       render: (_, row) => (
         <div className="min-w-36">
           <p className="font-semibold text-neutral-900">{row.actor_name || "Unknown user"}</p>
@@ -346,7 +348,7 @@ export default function LogsPage() {
     },
     {
       key: "action",
-      header: "Activity",
+      header: t("logs.colActivity", "Activity"),
       render: (_, row) => {
         const details = getActivityDetails(row);
         return (
@@ -359,7 +361,7 @@ export default function LogsPage() {
     },
     {
       key: "resource",
-      header: "Record",
+      header: t("logs.colRecord", "Record"),
       render: (_, row) => (
         <div className="min-w-40">
           <p className="font-medium text-neutral-800">
@@ -370,7 +372,7 @@ export default function LogsPage() {
     },
     {
       key: "outcome",
-      header: "Result",
+      header: t("logs.colResult", "Result"),
       render: (_, row) => (
         <div className="space-y-1">
           <Badge variant={row.outcome === "success" ? "success" : "error"} dot>
@@ -387,17 +389,17 @@ export default function LogsPage() {
   return (
     <DashboardLayout>
       <div className="space-y-5">
-        <Breadcrumbs items={[{ label: "Staff & RBAC" }, { label: "Activity Logs" }]} />
+        <Breadcrumbs items={[{ label: t("logs.staffRbac", "Staff & RBAC") }, { label: t("logs.breadcrumb", "Activity Logs") }]} />
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
               <Activity className="h-6 w-6 text-primary-700" />
-              <h1 className="text-2xl font-extrabold text-neutral-900">Staff Activity</h1>
-              <Badge variant="info" dot>Live</Badge>
+              <h1 className="text-2xl font-extrabold text-neutral-900">{t("logs.title", "Staff Activity")}</h1>
+              <Badge variant="info" dot>{t("logs.live", "Live")}</Badge>
             </div>
             <p className="mt-1 text-sm text-neutral-500">
-              See staff sign-ins, sign-outs, and changes made to society records. Updates every 15 seconds.
+              {t("logs.subtitle", "See staff sign-ins, sign-outs, and changes made to society records. Updates every 15 seconds.")}
             </p>
           </div>
           <div className="flex items-center gap-2 self-start sm:self-auto">
@@ -409,7 +411,7 @@ export default function LogsPage() {
                 disabled={isLoading || isExporting}
                 aria-expanded={isExportMenuOpen}
               >
-                {isExporting ? "Exporting…" : "Export"}
+                {isExporting ? t("logs.exporting", "Exporting…") : t("logs.export", "Export")}
               </Button>
               {isExportMenuOpen && (
                 <div className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-border-light bg-white p-1.5 shadow-lg">
@@ -444,7 +446,7 @@ export default function LogsPage() {
               onClick={() => setRefreshKey((key) => key + 1)}
               disabled={isLoading || isRefreshing}
             >
-              Refresh
+              {t("logs.refresh", "Refresh")}
             </Button>
           </div>
         </div>
@@ -464,7 +466,7 @@ export default function LogsPage() {
             }}
           >
             <label className="space-y-1 text-xs font-semibold text-neutral-700">
-              Search
+              {t("logs.search", "Search")}
               <span className="relative block">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
                 <input
@@ -473,13 +475,13 @@ export default function LogsPage() {
                   onChange={(event) =>
                     setDraftFilters((current) => ({ ...current, search: event.target.value }))
                   }
-                  placeholder="Search staff or activity"
+                  placeholder={t("logs.searchPlaceholder", "Search staff or activity")}
                   className="h-10 w-full rounded-xl border border-border-light bg-white pl-9 pr-3 text-sm font-normal text-neutral-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/15"
                 />
               </span>
             </label>
             <label className="space-y-1 text-xs font-semibold text-neutral-700">
-              Status
+              {t("logs.status", "Status")}
               <select
                 value={draftFilters.outcome}
                 onChange={(event) => {
@@ -490,7 +492,7 @@ export default function LogsPage() {
                 }}
                 className="h-10 w-full rounded-xl border border-border-light bg-white px-3 text-sm font-normal text-neutral-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/15"
               >
-                <option value="">All results</option>
+                <option value="">{t("logs.allResults", "All results")}</option>
                 <option value="success">Success</option>
                 <option value="failure">Failed</option>
               </select>

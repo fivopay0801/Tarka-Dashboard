@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Download, FileText, Image as ImageIcon, Pencil, Percent, Plus, Send, ShieldCheck, UploadCloud, Wallet, XCircle } from "lucide-react";
 import SendLoanNoticeModal, { type NoticeTargetLoan } from "@/components/loans/SendLoanNoticeModal";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import { TransactionSuccessAnimation } from "@/components/ui/TransactionSuccessAnimation";
 import {
   Badge,
   Breadcrumbs,
@@ -134,6 +135,7 @@ export default function GoldLoanDetailPage() {
   const [isLoadingLoan, setIsLoadingLoan] = useState(true);
   const [isReviewing, setIsReviewing] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
+  const [successAnim, setSuccessAnim] = useState<{ title: string; amount: string; subtitle: string } | null>(null);
 
   const [outstandingPrincipal, setOutstandingPrincipal] = useState(0);
   const [schedule, setSchedule] = useState<InstallmentRow[]>([]);
@@ -498,6 +500,11 @@ export default function GoldLoanDetailPage() {
         setCashDenominations(createEmptyDenominations());
         setPaymentDetails(createEmptyPaymentDetails());
         closeCollectModal();
+        setSuccessAnim({
+          title: "Payment Recorded",
+          amount: formatINR(res.payment.total_paid),
+          subtitle: `Receipt ${res.payment.receipt_id} • ${res.payment.payment_mode}`,
+        });
         addToast({
           type: "success",
           message: `Receipt ${res.payment.receipt_id}: collected ${formatINR(res.payment.total_paid)} (${res.payment.payment_mode})${Number(res.payment.interest_waived_amount || 0) > 0 ? ` • Interest waiver ${formatINR(Number(res.payment.interest_waived_amount))}` : ""}`,
@@ -2284,6 +2291,13 @@ export default function GoldLoanDetailPage() {
             </form>
           )}
         </Modal>
+        <TransactionSuccessAnimation
+          isOpen={Boolean(successAnim)}
+          title={successAnim?.title || ""}
+          amount={successAnim?.amount}
+          subtitle={successAnim?.subtitle}
+          onClose={() => setSuccessAnim(null)}
+        />
       </div>
     </DashboardLayout>
   );

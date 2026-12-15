@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Award, CheckCircle2, Download, Eye, Pencil, PieChart, Plus } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import { TransactionSuccessAnimation } from "@/components/ui/TransactionSuccessAnimation";
 import {
   Badge,
   Breadcrumbs,
@@ -55,6 +56,7 @@ export default function SharesPage() {
   const [defaultFaceValue, setDefaultFaceValue] = useState<number>(100);
 
   const [isPurchaseOpen, setIsPurchaseOpen] = useState(false);
+  const [successAnim, setSuccessAnim] = useState<{ title: string; amount: string; subtitle: string } | null>(null);
   const [isPurchasing, setIsPurchasing] = useState(false);
   const [cashDeskRequiredBranch, setCashDeskRequiredBranch] = useState("");
   const [isEditFaceOpen, setIsEditFaceOpen] = useState(false);
@@ -185,6 +187,11 @@ export default function SharesPage() {
         setPaymentDetails(createEmptyPaymentDetails());
         setCashDeskRequiredBranch("");
         setIsPurchaseOpen(false);
+        setSuccessAnim({
+          title: t("shares.newSharePurchase", "New Share Purchase"),
+          amount: formatINR(mapped.totalAmount),
+          subtitle: `${qty} shares • ${mapped.certificateNo} • ${mapped.memberName}`,
+        });
         addToast({
           type: "success",
           message: `Allotted ${qty} shares (${mapped.certificateNo}) to ${mapped.memberName}`,
@@ -446,7 +453,7 @@ export default function SharesPage() {
           isOpen={isPurchaseOpen}
           onClose={() => setIsPurchaseOpen(false)}
           title={t("shares.newSharePurchase", "New Share Purchase")}
-          subtitle="Allot new society shares to a registered member"
+          subtitle={t("shares.modalSubtitle", "Allot new society shares to a registered member")}
           icon={<PieChart className="h-5 w-5" />}
           size="lg"
           footer={
@@ -469,14 +476,16 @@ export default function SharesPage() {
                   )
                 }
               >
-                {isPurchasing ? "Allotting..." : "Confirm Purchase"}
+                {isPurchasing
+                  ? t("shares.allotting", "Allotting...")
+                  : t("shares.confirmPurchase", "Confirm Purchase")}
               </Button>
             </>
           }
         >
           <form id="share-purchase-form" onSubmit={handleAddShare} className="space-y-4">
             <Select
-              label="Select Member"
+              label={t("shares.selectMember", "Select Member")}
               searchable
               value={memberId}
               onChange={(e) => setMemberId(e.target.value)}
@@ -487,27 +496,27 @@ export default function SharesPage() {
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
-                label="Number of Shares"
+                label={t("shares.numberOfShares", "Number of Shares")}
                 type="number"
                 min={1}
                 value={shareQty}
                 onChange={(e) => setShareQty(e.target.value)}
               />
               <Input
-                label="Face Value Per Share"
+                label={t("shares.faceValuePerShare", "Face Value Per Share")}
                 value={formatINR(defaultFaceValue)}
                 disabled
-                helperText="(Face Value Per Share)"
+                helperText={`(${t("shares.faceValuePerShare", "Face Value Per Share")})`}
               />
             </div>
             <Select
-              label="Payment Mode"
+              label={t("shares.paymentMode", "Payment Mode")}
               value={paymentMode}
               onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
               options={PAYMENT_MODE_OPTIONS}
             />
             <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-bold text-blue-800">
-              Preview Total Payable: {formatINR((Number(shareQty) || 0) * defaultFaceValue)}
+              {t("shares.previewTotalPayable", "Preview Total Payable:")} {formatINR((Number(shareQty) || 0) * defaultFaceValue)}
             </div>
             <PaymentModeDetailsInput
               mode={paymentMode}
@@ -544,6 +553,13 @@ export default function SharesPage() {
           certificate={previewCert}
           onClose={() => setPreviewCert(null)}
           title={t("shares.certPreviewTitle", "Share Certificate Preview")}
+        />
+        <TransactionSuccessAnimation
+          isOpen={Boolean(successAnim)}
+          title={successAnim?.title || ""}
+          amount={successAnim?.amount}
+          subtitle={successAnim?.subtitle}
+          onClose={() => setSuccessAnim(null)}
         />
       </div>
     </DashboardLayout>
