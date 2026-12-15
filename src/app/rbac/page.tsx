@@ -409,8 +409,8 @@ export default function RbacMatrixPage() {
         <Modal
           isOpen={isCreateOpen}
           onClose={() => setIsCreateOpen(false)}
-          title="Create Society Role"
-          subtitle="Create a new role and assign it to staff in Add Employee"
+          title={t("rbac.modalTitle", "Create Society Role")}
+          subtitle={t("rbac.modalSubtitle", "Create a new role and assign it to staff in Add Employee")}
           icon={<ShieldCheck className="h-5 w-5" />}
           size="md"
           footer={
@@ -427,15 +427,15 @@ export default function RbacMatrixPage() {
           <form id="create-role-form" onSubmit={handleCreateRoleSubmit} className="space-y-4">
             <div className="rounded-xl border border-neutral-200/80 bg-neutral-50/70 p-4 space-y-3.5">
               <Input
-                label="Role Name *"
-                placeholder="e.g. Gold Loan Officer, Cashier, Accountant"
+                label={t("rbac.roleNameLabel", "Role Name *")}
+                placeholder={t("rbac.roleNamePh", "e.g. Gold Loan Officer, Cashier, Accountant")}
                 value={newRoleForm.label}
                 onChange={(e) => setNewRoleForm({ ...newRoleForm, label: e.target.value })}
                 required
               />
               <Input
-                label="Role Description (Optional)"
-                placeholder="e.g. Handles gold appraisal, loan applications, and EMI collection"
+                label={t("rbac.roleDescLabel", "Role Description (Optional)")}
+                placeholder={t("rbac.roleDescPh", "e.g. Handles gold appraisal, loan applications, and EMI collection")}
                 value={newRoleForm.description}
                 onChange={(e) => setNewRoleForm({ ...newRoleForm, description: e.target.value })}
               />
@@ -443,19 +443,22 @@ export default function RbacMatrixPage() {
 
             <div className="rounded-xl border border-blue-200/70 bg-blue-50/35 p-4 space-y-3">
               <Select
-                label="Starter Permission Preset *"
+                label={t("rbac.presetLabel", "Starter Permission Preset *")}
                 value={newRoleForm.templateId}
                 onChange={(e) => setNewRoleForm({ ...newRoleForm, templateId: e.target.value })}
                 options={ROLE_TEMPLATES.map((tpl) => ({
                   label: tpl.label,
                   value: tpl.id,
                 }))}
-                helperText="You can fine-tune every toggle in the matrix right after creating the role"
+                helperText={t(
+                  "rbac.presetHelp",
+                  "You can fine-tune every toggle in the matrix right after creating the role"
+                )}
               />
 
               <div className="text-xs text-primary-900 bg-white rounded-xl border border-blue-100 p-3">
                 <p className="font-bold">
-                  Included Permissions ({selectedTemplate.permissions.length}):
+                  {t("rbac.includedPermissions", "Included Permissions")} ({selectedTemplate.permissions.length}):
                 </p>
                 <p className="text-neutral-600 mt-1">
                   {selectedTemplate.permissions.join(" • ")}
