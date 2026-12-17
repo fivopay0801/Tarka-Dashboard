@@ -171,6 +171,12 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           icon: <Coins className="h-5 w-5" />,
         },
         {
+          label: t("nav.emiCollections", "EMI Collection Queue"),
+          href: "/gold-loans/collections",
+          permission: "gold_loans:emi",
+          icon: <Banknote className="h-5 w-5" />,
+        },
+        {
           label: t("nav.disbursements", "Loan Disbursement"),
           href: "/disbursements",
           permission: "disbursements:view",
@@ -233,6 +239,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   ];
 
   const isActive = (href: string) => {
+    if (href === "/gold-loans" && pathname.startsWith("/gold-loans/collections")) return false;
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 

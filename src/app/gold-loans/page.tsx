@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Coins, Eye, Pencil, Plus, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Coins, Eye, Pencil, Plus, RefreshCw, Search, ShieldAlert, UserCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import {
   Badge,
@@ -19,9 +19,9 @@ import {
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { mapBackendGoldLoan, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
+import { mapBackendEmployee, mapBackendGoldLoan, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { GoldLoanRecord } from "@/types";
+import type { EmployeeRecord, GoldLoanRecord } from "@/types";
 
 const getDisbursementFY = (disbursedAt?: string | null): string => {
   if (!disbursedAt) return "Pending";
@@ -46,6 +46,12 @@ export default function GoldLoansPage() {
   });
   const [search, setSearch] = useState("");
   const [selectedFY, setSelectedFY] = useState<string>("ALL");
+  const [assignmentFilter, setAssignmentFilter] = useState<"ALL" | "UNASSIGNED" | "ASSIGNED" | "OVERDUE">("ALL");
+  const [cashiers, setCashiers] = useState<Array<{ id: number; name: string; role: string; designation: string }>>([]);
+  const [assignTarget, setAssignTarget] = useState<GoldLoanRecord | null>(null);
+  const [assignCashierId, setAssignCashierId] = useState<string>("");
+  const [assignNote, setAssignNote] = useState<string>("");
+  const [isAssigning, setIsAssigning] = useState(false);
   const [rates, setRates] = useState({
     rate24KPerGram: 0,
     rate22KPerGram: 0,
@@ -189,7 +195,15 @@ export default function GoldLoansPage() {
       loan.memberName.toLowerCase().includes(search.toLowerCase()) ||
       loan.memberId.toLowerCase().includes(search.toLowerCase());
     const matchesFY = selectedFY === "ALL" || getDisbursementFY(loan.disbursedAt) === selectedFY;
-    return matchesSearch && matchesFY;
+    const matchesAssignment =
+      assignmentFilter === "ALL"
+        ? true
+        : assignmentFilter === "UNASSIGNED"
+          ? !loan.assignedCashierId
+          : assignmentFilter === "ASSIGNED"
+            ? Boolean(loan.assignedCashierId)
+            : Boolean(loan.isOverdue || loan.status === "Overdue");
+    return matchesSearch && matchesFY && matchesAssignment;
   });
 
   const columns: TableColumn<GoldLoanRecord>[] = [
@@ -306,14 +320,42 @@ export default function GoldLoansPage() {
       key: "id",
       header: t("common.actions", "Action"),
       render: (_, row) => (
-        <Link
-          href={`/gold-loans/${row.id}`}
-          aria-label={`${t("goldLoans.viewEmi", "View / EMI")} for ${row.loanNo}`}
-          title={t("goldLoans.viewEmi", "View / EMI")}
-          className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
-        >
-          <Eye className="h-4 w-4" />
-        </Link>
+        <div className="flex items-center gap-1.5">
+          <Link
+            href={`/gold-loans/${row.id}`}
+            aria-label={`${t("goldLoans.viewEmi", "View / EMI")} for ${row.loanNo}`}
+            title={t("goldLoans.viewEmi", "View / EMI")}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
+          >
+            <Eye className="h-4 w-4" />
+          </Link>
+          {isBackendSession && (
+            <button
+              type="button"
+              title={row.assignedCashierName ? `Assigned: ${row.assignedCashierName}` : "Assign Cashier for EMI"}
+              onClick={async () => {
+                setAssignTarget(row);
+                setAssignCashierId(row.assignedCashierId ? String(row.assignedCashierId) : "");
+                setAssignNote(row.assignmentNote || "");
+                if (cashiers.length === 0) {
+                  try {
+                    const list = await tarkaApi.getAssignableCashiers();
+                    setCashiers(list);
+                  } catch {
+                    // ignore
+                  }
+                }
+              }}
+              className={`inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors cursor-pointer ${
+                row.assignedCashierId
+                  ? "bg-blue-50 text-primary-700 hover:bg-blue-100"
+                  : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
+              }`}
+            >
+              <UserCheck className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       ),
     },
   ];
@@ -463,6 +505,29 @@ export default function GoldLoansPage() {
             onChange={(e) => setSearch(e.target.value)}
             leftIcon={<Search className="h-4 w-4" />}
           />
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-xs font-bold text-neutral-500">Collection Filter:</span>
+            {(["ALL", "UNASSIGNED", "ASSIGNED", "OVERDUE"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setAssignmentFilter(f)}
+                className={`px-3 py-1 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                  assignmentFilter === f
+                    ? "bg-amber-600 text-white"
+                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+                }`}
+              >
+                {f === "ALL"
+                  ? "All"
+                  : f === "UNASSIGNED"
+                    ? "Unassigned"
+                    : f === "ASSIGNED"
+                      ? "Assigned to Cashier"
+                      : "Overdue Only"}
+              </button>
+            ))}
+          </div>
           {availableFYs.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <span className="text-xs font-bold text-neutral-500">
@@ -606,6 +671,79 @@ export default function GoldLoansPage() {
               />
             </div>
           </form>
+        </Modal>
+
+        <Modal
+          isOpen={Boolean(assignTarget)}
+          onClose={() => setAssignTarget(null)}
+          title={assignTarget ? `Assign Cashier — ${assignTarget.loanNo}` : "Assign Cashier"}
+          subtitle={assignTarget ? `${assignTarget.memberName} (${assignTarget.memberId})` : ""}
+          icon={<UserCheck className="h-5 w-5" />}
+          size="md"
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setAssignTarget(null)}>
+                {t("common.cancel", "Cancel")}
+              </Button>
+              <Button
+                disabled={isAssigning}
+                onClick={async () => {
+                  if (!assignTarget) return;
+                  setIsAssigning(true);
+                  try {
+                    const updated = await tarkaApi.assignGoldLoanCashier(assignTarget.id, {
+                      assigned_cashier_id: assignCashierId ? Number(assignCashierId) : null,
+                      assignment_note: assignNote.trim() || undefined,
+                    });
+                    const mapped = mapBackendGoldLoan(updated);
+                    setLoans((prev) => prev.map((l) => (l.id === mapped.id ? mapped : l)));
+                    addToast({
+                      type: "success",
+                      message: mapped.assignedCashierName
+                        ? `Assigned ${mapped.loanNo} to ${mapped.assignedCashierName}`
+                        : `Cleared cashier assignment for ${mapped.loanNo}`,
+                    });
+                    setAssignTarget(null);
+                  } catch (err) {
+                    addToast({
+                      type: "error",
+                      message: err instanceof Error ? err.message : "Failed to assign cashier",
+                    });
+                  } finally {
+                    setIsAssigning(false);
+                  }
+                }}
+              >
+                {isAssigning ? "Saving..." : "Save Assignment"}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-neutral-700">
+                Select Cashier / Staff for EMI Collection
+              </label>
+              <select
+                value={assignCashierId}
+                onChange={(e) => setAssignCashierId(e.target.value)}
+                className="w-full rounded-xl border border-border bg-white px-3 py-2 text-sm text-neutral-900"
+              >
+                <option value="">— Unassigned —</option>
+                {cashiers.map((emp) => (
+                  <option key={emp.id} value={String(emp.id)}>
+                    {emp.name} ({emp.designation})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Input
+              label="Collection Note (Optional)"
+              placeholder="e.g. Follow up for 2 months overdue interest"
+              value={assignNote}
+              onChange={(e) => setAssignNote(e.target.value)}
+            />
+          </div>
         </Modal>
       </div>
     </DashboardLayout>

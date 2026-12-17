@@ -228,6 +228,11 @@ export interface GoldLoanRecord {
   disbursementStatus?: "pending_disbursement" | "assigned_to_cashier" | "disbursed" | null;
   disbursedAt?: string | null;
   reviewRemarks?: string | null;
+  assignedCashierId?: number | null;
+  assignedCashierName?: string | null;
+  assignedByName?: string | null;
+  assignedAt?: string | null;
+  assignmentNote?: string | null;
 }
 
 export type LedgerCategory =
@@ -252,6 +257,11 @@ export interface LedgerEntryRecord {
   cashDenominations?: CashDenominationsPayload | null;
   paymentReference?: string | null;
   paymentDetails?: PaymentDetailsPayload | null;
+  assignedCashierId?: number | null;
+  assignedCashierName?: string | null;
+  assignedByName?: string | null;
+  assignedAt?: string | null;
+  assignmentNote?: string | null;
 }
 
 export type DisbursementMethod = "IMPS" | "NEFT" | "RTGS" | "UPI" | "Cash" | "Cheque" | "Bank Transfer";

@@ -242,6 +242,11 @@ export interface BackendGoldLoan {
   next_due_date?: string | null;
   is_overdue?: boolean;
   days_since_last_payment?: number;
+  assigned_cashier_id?: number | null;
+  assigned_cashier_name?: string | null;
+  assigned_by_name?: string | null;
+  assigned_at?: string | null;
+  assignment_note?: string | null;
   branch: string | null;
   visit_date?: string | null;
   visit_slot?: string | null;
@@ -855,6 +860,11 @@ export function mapBackendGoldLoan(g: BackendGoldLoan): GoldLoanRecord {
     disbursementStatus: g.disbursement_status || null,
     disbursedAt: g.disbursed_at || null,
     reviewRemarks: g.review_remarks || null,
+    assignedCashierId: g.assigned_cashier_id ?? null,
+    assignedCashierName: g.assigned_cashier_name ?? null,
+    assignedByName: g.assigned_by_name ?? null,
+    assignedAt: g.assigned_at ?? null,
+    assignmentNote: g.assignment_note ?? null,
   };
 }
 
@@ -1183,6 +1193,18 @@ export const tarkaApi = {
         method: "POST",
         body: JSON.stringify(body),
       }
+    ),
+  assignGoldLoanCashier: (
+    id: string,
+    body: { assigned_cashier_id: number | null; assignment_note?: string }
+  ) =>
+    apiRequest<BackendGoldLoan>(`/director/gold-loans/${encodeURIComponent(id)}/assign`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  getAssignableCashiers: () =>
+    apiRequest<Array<{ id: number; name: string; role: string; designation: string }>>(
+      "/director/gold-loans/cashiers"
     ),
 
   // Employees
