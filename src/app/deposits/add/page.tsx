@@ -390,7 +390,6 @@ export default function AddDepositPage() {
                     { label: "Cash (Branch Counter)", value: "Cash" },
                     { label: "UPI", value: "UPI" },
                     { label: "Bank Transfer (NEFT / IMPS / RTGS)", value: "Bank Transfer" },
-                    { label: "Cheque", value: "Cheque" },
                   ]}
                 />
                 <Input

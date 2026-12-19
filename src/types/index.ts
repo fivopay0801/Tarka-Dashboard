@@ -19,6 +19,7 @@ export type Permission =
   | "gold_loans:view"
   | "gold_loans:create"
   | "gold_loans:emi"
+  | "gold_loans:collections"
   | "disbursements:view"
   | "disbursements:process"
   | "ledger:view"

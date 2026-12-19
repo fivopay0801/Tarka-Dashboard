@@ -38,6 +38,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   "gold_loans:view",
   "gold_loans:create",
   "gold_loans:emi",
+  "gold_loans:collections",
   "disbursements:view",
   "disbursements:process",
   "ledger:view",
@@ -234,9 +235,9 @@ export const RBAC_SCREEN_GROUPS: RbacScreenGroup[] = [
     id: "emi_collections",
     screen: "EMI Collection Queue",
     route: "/gold-loans/collections",
-    viewPermission: "gold_loans:emi",
+    viewPermission: "gold_loans:collections",
     items: [
-      { permission: "gold_loans:emi", label: "View Assigned EMI Collection Queue", kind: "view" },
+      { permission: "gold_loans:collections", label: "View Assigned EMI Collection Queue", kind: "view" },
     ],
   },
   {
@@ -373,7 +374,7 @@ export const ROUTE_PERMISSIONS: Record<string, Permission> = {
   "/dividends": "dividends:view",
   "/deposits": "deposits:view",
   "/gold-loans": "gold_loans:view",
-  "/gold-loans/collections": "gold_loans:emi",
+  "/gold-loans/collections": "gold_loans:collections",
   "/disbursements": "disbursements:view",
   "/cash-desk": "cash_desk:view",
   "/ledger": "ledger:view",

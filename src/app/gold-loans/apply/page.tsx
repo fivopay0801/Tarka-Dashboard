@@ -15,7 +15,7 @@ import {
 import { formatINR } from "@/lib/utils";
 import type { CustomerRecord } from "@/types";
 
-type GoldPurity = "24K" | "22K" | "20K" | "18K";
+type GoldPurity = "22K" | "20K" | "18K";
 
 interface OrnamentDraft {
   id: string;
@@ -45,8 +45,8 @@ export default function ApplyGoldLoanPage() {
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [config, setConfig] = useState<BackendGoldLoanConfig | null>(null);
   const [rates, setRates] = useState({
-    rate24KPerGram: 0,
     rate22KPerGram: 0,
+    rate20KPerGram: 0,
     rate18KPerGram: 0,
     updatedAt: "—",
     source: "Tarka Backend Config",
@@ -85,8 +85,8 @@ export default function ApplyGoldLoanPage() {
           }));
           if (cfg.rates_by_purity) {
             setRates({
-              rate24KPerGram: cfg.rates_by_purity["24K"],
               rate22KPerGram: cfg.rates_by_purity["22K"],
+              rate20KPerGram: cfg.rates_by_purity["20K"],
               rate18KPerGram: cfg.rates_by_purity["18K"],
               updatedAt: "Live Backend Config",
               source: "Tarka Backend Config",
@@ -107,7 +107,7 @@ export default function ApplyGoldLoanPage() {
     };
   }, [isBackendSession, addToast]);
 
-  const maxLtvPercent = config ? Math.round(config.max_ltv_ratio * 100) : 75;
+  const maxLtvPercent = config ? Math.round(config.max_ltv_ratio * 100) : 100;
   const baseMonthlyRate = config ? config.base_monthly_rate : 2.0;
   const interestRatePA = (baseMonthlyRate * 12).toFixed(2);
   const minPrincipalPayment = config ? config.min_principal_payment : 500;
@@ -115,9 +115,8 @@ export default function ApplyGoldLoanPage() {
 
   const getRateForPurity = (purity: GoldPurity): number => {
     if (config?.rates_by_purity?.[purity]) return config.rates_by_purity[purity];
-    if (purity === "24K") return rates.rate24KPerGram;
     if (purity === "18K") return rates.rate18KPerGram;
-    if (purity === "20K") return Math.round((rates.rate24KPerGram * 20) / 24);
+    if (purity === "20K") return rates.rate20KPerGram;
     return rates.rate22KPerGram;
   };
 
@@ -286,7 +285,7 @@ export default function ApplyGoldLoanPage() {
               {processingFeePercent}%
             </p>
             <p>
-              • Current Gold Rate: 22K {formatINR(rates.rate22KPerGram)}/g | 24K {formatINR(rates.rate24KPerGram)}/g |
+              • Current Gold Rate: 22K {formatINR(rates.rate22KPerGram)}/g | 20K {formatINR(rates.rate20KPerGram)}/g |
               18K {formatINR(rates.rate18KPerGram)}/g
             </p>
           </div>
@@ -357,7 +356,7 @@ export default function ApplyGoldLoanPage() {
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left text-xs">
+                <table className="w-full min-w-190 text-left text-xs">
                   <thead>
                     <tr className="border-b border-amber-200/80 text-[11px] font-bold uppercase tracking-wider text-neutral-500">
                       <th className="py-2 pr-2">#</th>
@@ -395,7 +394,6 @@ export default function ApplyGoldLoanPage() {
                             className="h-9 w-full rounded-lg border border-border bg-white px-2 text-xs font-semibold text-neutral-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
                           >
                             <option value="22K">22K</option>
-                            <option value="24K">24K</option>
                             <option value="20K">20K</option>
                             <option value="18K">18K</option>
                           </select>
@@ -532,6 +530,7 @@ export default function ApplyGoldLoanPage() {
                 <Input
                   label={t("goldLoans.applyVisitDate", "Preferred Visit Date")}
                   type="date"
+                  min={new Date().toISOString().slice(0, 10)}
                   value={form.visitDate}
                   onChange={(e) => setForm({ ...form, visitDate: e.target.value })}
                   helperText={t("goldLoans.applyVisitDateHelp", "Leave blank if gold is already submitted at counter")}

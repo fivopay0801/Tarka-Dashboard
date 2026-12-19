@@ -29,6 +29,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan, type BackendGoldLoanPayment, type BackendGoldLoanPaySummary, type GoldLoanReconciliationRecord } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
+import { exportToPdf } from "@/lib/reportExport";
 import { exportGoldLoanReceiptPdf, exportGoldLoanReconciliationPdf } from "@/lib/reportExport";
 import type {
   CashDenominationsPayload,
@@ -136,6 +137,7 @@ export default function GoldLoanDetailPage() {
   const [isReviewing, setIsReviewing] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
   const [interestMonths, setInterestMonths] = useState<number>(0);
+  const [paidByInput, setPaidByInput] = useState<string>("");
   const [successAnim, setSuccessAnim] = useState<{ title: string; amount: string; subtitle: string } | null>(null);
 
   const [outstandingPrincipal, setOutstandingPrincipal] = useState(0);
@@ -357,8 +359,7 @@ export default function GoldLoanDetailPage() {
     ? waivedInterestDue
     : interestDueForCollection;
   const isWaiverFormValid =
-    !isInterestWaiverEnabled ||
-    (isWaiverRateValid && interestWaiverReason.trim().length >= 10);
+    !isInterestWaiverEnabled || isWaiverRateValid;
   const currentMonthlyInterest = Number(
     rawLoan?.single_month_interest ??
       Math.round(outstandingPrincipal * (appliedMonthlyRatePercent / 100))
@@ -426,6 +427,33 @@ export default function GoldLoanDetailPage() {
     }
   };
 
+  const handleDownloadLoanHistory = async () => {
+    if (!loan) return;
+    const rows = (rawLoan?.payments || []).map((p) => ({
+      receiptId: p.receipt_id,
+      paymentDate: formatDateIN(p.created_at),
+      interestPaid: formatINR(Number(p.interest_paid || 0)),
+      interestWaived: Number(p.interest_waived_amount || 0) > 0 ? formatINR(Number(p.interest_waived_amount)) : "—",
+      principalPaid: formatINR(Number(p.principal_paid || 0)),
+      totalPaid: formatINR(Number(p.total_paid || 0)),
+      mode: p.payment_mode || "—",
+    }));
+    await exportToPdf(
+      `${loan.loanNo}-repayment-history`,
+      `Repayment History — ${loan.loanNo} (${loan.memberName})`,
+      [
+        { header: "Receipt ID", key: "receiptId" },
+        { header: "Payment Date", key: "paymentDate" },
+        { header: "Interest Paid", key: "interestPaid" },
+        { header: "Interest Waived", key: "interestWaived" },
+        { header: "Principal Paid", key: "principalPaid" },
+        { header: "Total Paid", key: "totalPaid" },
+        { header: "Mode", key: "mode" },
+      ],
+      rows
+    );
+  };
+
   const handleDownloadReceipt = async (payment: BackendGoldLoanPayment) => {
     if (!rawLoan) return;
     setDownloadingReceiptId(payment.receipt_id);
@@ -452,7 +480,7 @@ export default function GoldLoanDetailPage() {
     if (!isWaiverFormValid) {
       addToast({
         type: "error",
-        message: "Enter a valid waiver rate and a reason of at least 10 characters",
+        message: "Enter a valid waiver rate",
       });
       return;
     }
@@ -504,6 +532,7 @@ export default function GoldLoanDetailPage() {
             ? interestWaiverReason.trim()
             : undefined,
           interest_months: isPartialMonths ? effectiveMonthsToPay : undefined,
+          paid_by: paidByInput.trim() || null,
         });
         const mapped = mapBackendGoldLoan(res.loan);
         setRawLoan(res.loan);
@@ -1214,7 +1243,8 @@ export default function GoldLoanDetailPage() {
                     variant="outline"
                     loading={downloadingReceiptId === latestPayment.receipt_id}
                     icon={<Download className="h-3.5 w-3.5" />}
-                    onClick={() => handleDownloadReceipt(latestPayment)}
+                    onClick={() => void handleDownloadLoanHistory()}
+                    disabled={(rawLoan?.payments || []).length === 0}
                   >
                     Download Receipt
                   </Button>
@@ -1843,13 +1873,8 @@ export default function GoldLoanDetailPage() {
               if (!rawLoan || isSavingTerms) return;
               setIsSavingTerms(true);
               try {
-                if (termsDraft.reconciliationReason.trim().length < 10) {
-                  addToast({ type: "error", message: "Enter a reconciliation reason of at least 10 characters" });
-                  setIsSavingTerms(false);
-                  return;
-                }
                 const updated = await tarkaApi.updateGoldLoanTerms(rawLoan.id, {
-                  reason: termsDraft.reconciliationReason.trim(),
+                  reason: termsDraft.reconciliationReason.trim() || "Updated by staff",
                   loan_amount: loan.disbursementStatus !== "disbursed" ? Number(termsDraft.loanAmount) : undefined,
                   ornament_type: termsDraft.ornamentType.trim(),
                   purity: termsDraft.purity,
@@ -1865,7 +1890,9 @@ export default function GoldLoanDetailPage() {
                       : undefined,
                   gross_weight_grams: Number(termsDraft.grossWeightGrams),
                   net_weight_grams: Number(termsDraft.netWeightGrams),
-                  visit_date: termsDraft.visitDate.trim() || null,
+                  visit_date: /^\d{4}-\d{2}-\d{2}$/.test(termsDraft.visitDate.trim())
+                    ? termsDraft.visitDate.trim()
+                    : null,
                   visit_slot: termsDraft.visitSlot.trim() || null,
                 });
                 setRawLoan(updated);
@@ -2021,8 +2048,9 @@ export default function GoldLoanDetailPage() {
                 />
                 <Input
                   label="Branch Visit Date"
-                  placeholder="e.g. 2026-12-12 or Tomorrow"
-                  value={termsDraft.visitDate}
+                  type="date"
+                  min={new Date().toISOString().slice(0, 10)}
+                  value={/^\d{4}-\d{2}-\d{2}$/.test(termsDraft.visitDate) ? termsDraft.visitDate : ""}
                   onChange={(e) => setTermsDraft({ ...termsDraft, visitDate: e.target.value })}
                 />
                 <Select
@@ -2044,20 +2072,18 @@ export default function GoldLoanDetailPage() {
 
             <div className="space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
               <label htmlFor="gold-loan-reconciliation-reason" className="block text-xs font-semibold text-neutral-800">
-                Reconciliation reason <span className="text-rose-600">*</span>
+                Reconciliation reason (Optional)
               </label>
               <textarea
                 id="gold-loan-reconciliation-reason"
                 rows={3}
-                minLength={10}
                 maxLength={500}
-                placeholder="Explain why these loan terms need correction (minimum 10 characters)"
+                placeholder="Optional note for why these loan terms were updated"
                 value={termsDraft.reconciliationReason}
                 onChange={(e) => setTermsDraft({ ...termsDraft, reconciliationReason: e.target.value })}
                 className="w-full resize-y rounded-xl border border-amber-200 bg-white px-3.5 py-3 text-sm text-neutral-900 placeholder:text-neutral-400 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
-                required
               />
-              <p className="text-xs text-neutral-500">Required for the audit trail. {termsDraft.reconciliationReason.length}/500 characters.</p>
+              <p className="text-xs text-neutral-500">Optional audit trail note. {termsDraft.reconciliationReason.length}/500 characters.</p>
             </div>
           </form>
 
@@ -2307,6 +2333,13 @@ export default function GoldLoanDetailPage() {
                     onChange={(e) => setPrincipalInput(e.target.value)}
                   />
                 )}
+                <Input
+                  label="Paid By (Optional)"
+                  placeholder={`Defaults to ${loan.memberName}`}
+                  value={paidByInput}
+                  onChange={(e) => setPaidByInput(e.target.value)}
+                  helperText="Leave blank if the borrower is paying in person"
+                />
                 <Select
                   label="Payment Mode"
                   value={collectionMethod}

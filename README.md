@@ -82,7 +82,8 @@ NEXT_PUBLIC_ENABLE_DEMO_MODE=false
 - **Customers & KYC (`/customers`, `/customers/add`, `/customers/[id]`)**: Member onboarding, Aadhaar/PAN upload & replacement, KYC verification, profile editing, and quick targeted notification launch.
 - **Share Purchase (`/shares`) & Dividends (`/dividends`)**: Share allotment, face-value configuration, official backend Share Certificate PDF preview/download, and pro-rata Dividend Distribution Report with PDF/Excel/CSV export.
 - **Fixed Deposits (`/deposits`, `/deposits/add`, `/deposits/products`)**: Product setup, FD booking, premature/maturity closure with live quote, and official backend FD Certificate PDF preview/download.
-- **Gold Loans (`/gold-loans`, `/gold-loans/apply`, `/gold-loans/[id]`)**: Live backend gold valuation quote, loan approval/rejection, billing cycle & repayment history, and flexible interest/principal collection.
+- **Gold Loans (`/gold-loans`, `/gold-loans/apply`, `/gold-loans/[id]`, `/gold-loans/collections`, `/gold-loans/npa`)**: Live backend gold valuation quote, loan approval/rejection, billing cycle & repayment history, partial-months interest collection, loan top-ups, cashier assignment & EMI Collection Queue (`/gold-loans/collections`) with PDF/Excel/CSV export, and NPA monitoring & official notices.
+- **Cash Desk & Denominations (`/cash-desk`)**: Daily drawer opening/closing with physical note & coin counts, plus **Cash Received + Change Returned** support across all cash transactions.
 - **Loan Disbursements (`/disbursements`)**: Disbursement recording for approved Gold Loans with Cash Denominations, UPI, Bank Transfer, and Cheque tracking + voucher PDF.
 - **Ledger & Cash Denominations (`/ledger`, `/ledger/[category]`)**: Category-wise books (`gold_loan`, `fixed_deposit`, `share_capital`, `cash_bank`, `income_expense`), branch cash denomination tracking, and duplicate UTR/reference protection.
 - **Customer Updates (`/notifications`)**: Broadcast or targeted `Specific Member(s)` notifications with live mobile preview.
@@ -107,7 +108,7 @@ TARKA_URBAN_CO-OP_SOCIETY/
 │   │   ├── disbursements/          # Sanctioned gold loan payout recording
 │   │   ├── dividends/              # Pro-rata dividend report & exports
 │   │   ├── employees/              # Staff directory & 3-step onboarding (/add)
-│   │   ├── gold-loans/             # Gold loan list, intake (/apply) & repayment ([id])
+│   │   ├── gold-loans/             # Gold loan list, intake (/apply), repayment ([id]), EMI queue (/collections) & NPA (/npa)
 │   │   ├── ledger/                 # Account books & cash denomination book ([category])
 │   │   ├── notifications/          # Broadcast & member-targeted notifications
 │   │   ├── rbac/                   # Dynamic Role & Permission Matrix

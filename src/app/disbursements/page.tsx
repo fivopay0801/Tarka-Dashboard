@@ -55,7 +55,6 @@ const RECORD_MODES: DisbursementMethod[] = [
   "RTGS",
   "UPI",
   "Cash",
-  "Cheque",
 ];
 
 export default function LoanDisbursementPage() {

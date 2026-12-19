@@ -1089,6 +1089,7 @@ export const tarkaApi = {
     second_overdue_days_threshold?: number;
     min_principal_payment?: number;
     processing_fee_percent?: number;
+    rates_by_purity?: Record<string, number>;
   }) =>
     apiRequest<BackendGoldLoanConfig>("/director/gold-loan-config", {
       method: "PUT",
@@ -1185,6 +1186,7 @@ export const tarkaApi = {
       interest_waiver_rate?: number;
       interest_waiver_reason?: string;
       interest_months?: number;
+      paid_by?: string | null;
     }
   ) =>
     apiRequest<{ payment: BackendGoldLoanPayment; loan: BackendGoldLoan }>(

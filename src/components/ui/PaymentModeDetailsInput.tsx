@@ -15,7 +15,6 @@ export const PAYMENT_MODE_OPTIONS: Array<{ label: string; value: PaymentMode }> 
   { label: "Cash", value: "Cash" },
   { label: "UPI", value: "UPI" },
   { label: "Bank Transfer", value: "Bank Transfer" },
-  { label: "Cheque", value: "Cheque" },
 ];
 
 export function getTodayIsoDate(): string {
@@ -53,21 +52,14 @@ export function isPaymentModeValid(
     return roundedTarget > 0 && cashDenominations.total === roundedTarget;
   }
   if (mode === "UPI") {
-    return (
-      UPI_REGEX.test((details.upi_id || "").trim()) &&
-      (details.transaction_id || "").trim().length >= 4
-    );
+    return (details.transaction_id || "").trim().length >= 4;
   }
   if (mode === "Bank Transfer") {
-    return (
-      (details.bank_name || "").trim().length >= 2 &&
-      (details.transaction_id || "").trim().length >= 4
-    );
+    return (details.transaction_id || "").trim().length >= 4;
   }
   if (mode === "Cheque") {
     return (
       (details.cheque_no || "").trim().length >= 4 &&
-      (details.bank_name || "").trim().length >= 2 &&
       Boolean((details.cheque_date || "").trim())
     );
   }
@@ -175,7 +167,6 @@ export function PaymentModeDetailsInput({
   }
 
   if (mode === "UPI") {
-    const upiValid = UPI_REGEX.test((value.upi_id || "").trim());
     const txnValid = (value.transaction_id || "").trim().length >= 4;
     return (
       <div className="rounded-2xl border border-blue-200/90 bg-blue-50/35 p-4 space-y-3">
@@ -186,20 +177,11 @@ export function PaymentModeDetailsInput({
           <div>
             <p className="text-xs font-extrabold text-neutral-900">UPI Payment Details</p>
             <p className="text-[11px] text-neutral-600">
-              Mandatory UPI ID and Transaction Reference — recorded in Ledger
+              Mandatory Transaction Reference — recorded in Ledger
             </p>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Input
-            label="UPI ID (VPA) *"
-            placeholder="name@okaxis"
-            value={value.upi_id || ""}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...value, upi_id: e.target.value })}
-            error={value.upi_id && !upiValid ? "Enter valid UPI ID (e.g. name@bank)" : undefined}
-            required
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {!hideTransactionId && (
             <Input
               label="UPI Transaction ID / RRN *"
@@ -235,42 +217,11 @@ export function PaymentModeDetailsInput({
           <div>
             <p className="text-xs font-extrabold text-neutral-900">Bank Transfer Details</p>
             <p className="text-[11px] text-neutral-600">
-              Mandatory Bank Name and UTR / Reference Number — recorded in Ledger
+              Mandatory UTR / Reference Number — recorded in Ledger
             </p>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <Select
-            label="Transfer Type *"
-            value={value.transfer_type || "NEFT"}
-            disabled={disabled}
-            onChange={(e) =>
-              onChange({
-                ...value,
-                transfer_type: e.target.value as "NEFT" | "RTGS" | "IMPS",
-              })
-            }
-            options={[
-              { label: "NEFT", value: "NEFT" },
-              { label: "RTGS", value: "RTGS" },
-              { label: "IMPS", value: "IMPS" },
-            ]}
-          />
-          <Input
-            label="Bank Name *"
-            placeholder="e.g. State Bank of India"
-            value={value.bank_name || ""}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...value, bank_name: e.target.value })}
-            required
-          />
-          <Input
-            label="Account No. (Optional)"
-            placeholder="Full or last 4 digits"
-            value={value.account_no || ""}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...value, account_no: e.target.value })}
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {!hideTransactionId && (
             <Input
               label="UTR / Reference No. *"
@@ -306,11 +257,11 @@ export function PaymentModeDetailsInput({
           <div>
             <p className="text-xs font-extrabold text-neutral-900">Cheque Details</p>
             <p className="text-[11px] text-neutral-600">
-              Mandatory Cheque Number, Bank Name, and Cheque Date — recorded in Ledger
+              Mandatory Cheque Number and Cheque Date — recorded in Ledger
             </p>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input
             label="Cheque Number *"
             placeholder="e.g. 458921"
@@ -318,14 +269,6 @@ export function PaymentModeDetailsInput({
             disabled={disabled}
             onChange={(e) => onChange({ ...value, cheque_no: e.target.value })}
             error={value.cheque_no && !chqValid ? "Min 4 characters" : undefined}
-            required
-          />
-          <Input
-            label="Bank Name *"
-            placeholder="e.g. HDFC Bank"
-            value={value.bank_name || ""}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...value, bank_name: e.target.value })}
             required
           />
           <Input

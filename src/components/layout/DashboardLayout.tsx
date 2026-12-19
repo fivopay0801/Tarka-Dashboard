@@ -86,7 +86,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       .then((cfg) => {
         if (cancelled || !cfg?.rates_by_purity) return;
         setHeaderGoldRates({
-          r24: Number(cfg.rates_by_purity["24K"] || 0),
+          r24: Number(cfg.rates_by_purity["20K"] || 0),
           r22: Number(cfg.rates_by_purity["22K"] || 0),
           r18: Number(cfg.rates_by_purity["18K"] || 0),
         });
@@ -173,7 +173,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         {
           label: t("nav.emiCollections", "EMI Collection Queue"),
           href: "/gold-loans/collections",
-          permission: "gold_loans:emi",
+          permission: "gold_loans:collections",
           icon: <Banknote className="h-5 w-5" />,
         },
         {
@@ -426,7 +426,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                 className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-amber-200/90 bg-amber-50/75 text-xs font-semibold text-amber-900 hover:bg-amber-100/70 transition-colors"
               >
                 <Coins className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                <span className="font-bold">24K: ₹{headerGoldRates.r24.toLocaleString("en-IN")}/g</span>
+                <span className="font-bold">20K: ₹{headerGoldRates.r24.toLocaleString("en-IN")}/g</span>
                 <span className="hidden xl:inline text-amber-400">•</span>
                 <span className="hidden xl:inline">22K: ₹{headerGoldRates.r22.toLocaleString("en-IN")}/g</span>
                 <span className="hidden 2xl:inline text-amber-400">•</span>

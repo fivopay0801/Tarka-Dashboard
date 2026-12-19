@@ -639,20 +639,72 @@ export default function LedgerCategoryDetailPage() {
                 Net Cash Drawer: {formatINR(categoryTotals.netBalance)}
               </Badge>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
-              {INR_DENOMINATIONS.map((d) => {
-                const s = drawerTotals[d];
-                return (
-                  <div key={d} className="rounded-xl bg-white border border-border-light p-2.5 text-xs space-y-1">
-                    <p className="font-extrabold text-neutral-900">₹{d}</p>
-                    <p className="text-[11px] text-emerald-700 font-semibold">In: {s.inCount}</p>
-                    <p className="text-[11px] text-amber-700 font-semibold">Out: {s.outCount}</p>
-                    <p className="text-[11px] font-extrabold text-primary-700 border-t border-border-light pt-1">
-                      Net: {s.netCount}
-                    </p>
-                  </div>
-                );
-              })}
+            <div className="overflow-x-auto rounded-xl border border-neutral-300 bg-white">
+              <table className="w-full min-w-140 border-collapse text-xs">
+                <thead>
+                  <tr className="bg-neutral-100 text-neutral-700">
+                    <th className="border border-neutral-300 px-3 py-2 text-left font-extrabold">
+                      Denomination
+                    </th>
+                    <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-emerald-800">
+                      In (Count)
+                    </th>
+                    <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-amber-800">
+                      Out (Count)
+                    </th>
+                    <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-primary-800">
+                      Net (Count)
+                    </th>
+                    <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold">
+                      Net Value (₹)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {INR_DENOMINATIONS.map((d) => {
+                    const s = drawerTotals[d];
+                    const netValue = d * s.netCount;
+                    return (
+                      <tr key={d} className="hover:bg-blue-50/40">
+                        <td className="border border-neutral-200 px-3 py-2 font-bold text-neutral-900">
+                          ₹{d.toLocaleString("en-IN")}
+                        </td>
+                        <td className="border border-neutral-200 px-3 py-2 text-right font-semibold text-emerald-700 tabular-nums">
+                          {s.inCount}
+                        </td>
+                        <td className="border border-neutral-200 px-3 py-2 text-right font-semibold text-amber-700 tabular-nums">
+                          {s.outCount}
+                        </td>
+                        <td className="border border-neutral-200 px-3 py-2 text-right font-extrabold text-primary-700 tabular-nums">
+                          {s.netCount}
+                        </td>
+                        <td className="border border-neutral-200 px-3 py-2 text-right font-bold text-neutral-900 tabular-nums">
+                          {formatINR(netValue)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-emerald-50/70 font-extrabold text-neutral-900">
+                    <td className="border border-neutral-300 px-3 py-2">Total</td>
+                    <td className="border border-neutral-300 px-3 py-2 text-right text-emerald-800 tabular-nums">
+                      {INR_DENOMINATIONS.reduce((sum, d) => sum + drawerTotals[d].inCount, 0)}
+                    </td>
+                    <td className="border border-neutral-300 px-3 py-2 text-right text-amber-800 tabular-nums">
+                      {INR_DENOMINATIONS.reduce((sum, d) => sum + drawerTotals[d].outCount, 0)}
+                    </td>
+                    <td className="border border-neutral-300 px-3 py-2 text-right text-primary-800 tabular-nums">
+                      {INR_DENOMINATIONS.reduce((sum, d) => sum + drawerTotals[d].netCount, 0)}
+                    </td>
+                    <td className="border border-neutral-300 px-3 py-2 text-right text-emerald-900 tabular-nums">
+                      {formatINR(
+                        INR_DENOMINATIONS.reduce((sum, d) => sum + d * drawerTotals[d].netCount, 0)
+                      )}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
             </div>
           </Card>
         )}

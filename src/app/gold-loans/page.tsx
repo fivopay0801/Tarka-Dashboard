@@ -53,16 +53,16 @@ export default function GoldLoansPage() {
   const [assignNote, setAssignNote] = useState<string>("");
   const [isAssigning, setIsAssigning] = useState(false);
   const [rates, setRates] = useState({
-    rate24KPerGram: 0,
     rate22KPerGram: 0,
+    rate20KPerGram: 0,
     rate18KPerGram: 0,
     updatedAt: "—",
     source: "Tarka Backend Config",
   });
   const [isRateModalOpen, setIsRateModalOpen] = useState(false);
   const [rateDraft, setRateDraft] = useState({
-    rate24KPerGram: "",
     rate22KPerGram: "",
+    rate20KPerGram: "",
     rate18KPerGram: "",
     baseMonthlyRate: "2",
     overdueMonthlyRate: "2.5",
@@ -87,8 +87,8 @@ export default function GoldLoansPage() {
         if (trends) setTrendData({ weekly: trends.weekly, monthly: trends.monthly });
         if (cfg?.rates_by_purity) {
           setRates({
-            rate24KPerGram: cfg.rates_by_purity["24K"],
             rate22KPerGram: cfg.rates_by_purity["22K"],
+            rate20KPerGram: cfg.rates_by_purity["20K"],
             rate18KPerGram: cfg.rates_by_purity["18K"],
             updatedAt: cfg.updated_at ? formatDateIN(cfg.updated_at) : "Live Backend Config",
             source: "Tarka Backend Config",
@@ -121,8 +121,8 @@ export default function GoldLoansPage() {
   const openRateModal = () => {
     setRateDraft((prev) => ({
       ...prev,
-      rate24KPerGram: String(rates.rate24KPerGram),
       rate22KPerGram: String(rates.rate22KPerGram),
+      rate20KPerGram: String(rates.rate20KPerGram),
       rate18KPerGram: String(rates.rate18KPerGram),
     }));
     setIsRateModalOpen(true);
@@ -130,10 +130,10 @@ export default function GoldLoansPage() {
 
   const handleSaveRates = async (e: React.FormEvent) => {
     e.preventDefault();
-    const r24 = Number(rateDraft.rate24KPerGram);
     const r22 = Number(rateDraft.rate22KPerGram);
+    const r20 = Number(rateDraft.rate20KPerGram);
     const r18 = Number(rateDraft.rate18KPerGram);
-    if (r24 <= 0 || r22 <= 0 || r18 <= 0) {
+    if (r22 <= 0 || r20 <= 0 || r18 <= 0) {
       addToast({ type: "error", message: "Please enter valid gold rates greater than 0" });
       return;
     }
@@ -142,7 +142,12 @@ export default function GoldLoansPage() {
       try {
         const updated = await tarkaApi.updateGoldLoanConfig({
           base_weight_grams: 1,
-          base_price: r24,
+          base_price: r22,
+          rates_by_purity: {
+            "22K": r22,
+            "20K": r20,
+            "18K": r18,
+          },
           base_monthly_rate: Number(rateDraft.baseMonthlyRate) || 2,
           overdue_monthly_rate: Number(rateDraft.overdueMonthlyRate) || 2.5,
           overdue_days_threshold: Number(rateDraft.overdueDaysThreshold) || 180,
@@ -152,8 +157,8 @@ export default function GoldLoansPage() {
           processing_fee_percent: Number(rateDraft.processingFeePercent) >= 0 ? Number(rateDraft.processingFeePercent) : 0.5,
         });
         setRates({
-          rate24KPerGram: updated.rates_by_purity["24K"],
           rate22KPerGram: updated.rates_by_purity["22K"],
+          rate20KPerGram: updated.rates_by_purity["20K"],
           rate18KPerGram: updated.rates_by_purity["18K"],
           updatedAt: "Just now",
           source: "Tarka Backend Config",
@@ -170,8 +175,8 @@ export default function GoldLoansPage() {
     }
 
     const next = {
-      rate24KPerGram: r24,
       rate22KPerGram: r22,
+      rate20KPerGram: r20,
       rate18KPerGram: r18,
       updatedAt: `Updated ${new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`,
       source: "Manual Society Rate Override",
@@ -329,7 +334,7 @@ export default function GoldLoansPage() {
           >
             <Eye className="h-4 w-4" />
           </Link>
-          {isBackendSession && (
+          {isBackendSession && row.disbursementStatus === "disbursed" && row.status !== "Closed" && (
             <button
               type="button"
               title={row.assignedCashierName ? `Assigned: ${row.assignedCashierName}` : "Assign Cashier for EMI"}
@@ -437,10 +442,10 @@ export default function GoldLoansPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="px-3 py-1 rounded-xl bg-white border border-amber-200 text-xs font-extrabold text-neutral-900">
-                  24K: {formatINR(rates.rate24KPerGram)}/g
+                  22K: {formatINR(rates.rate22KPerGram)}/g
                 </span>
                 <span className="px-3 py-1 rounded-xl bg-white border border-amber-200 text-xs font-extrabold text-neutral-900">
-                  22K: {formatINR(rates.rate22KPerGram)}/g
+                  20K: {formatINR(rates.rate20KPerGram)}/g
                 </span>
                 <span className="px-3 py-1 rounded-xl bg-white border border-amber-200 text-xs font-extrabold text-neutral-900">
                   18K: {formatINR(rates.rate18KPerGram)}/g
@@ -586,19 +591,19 @@ export default function GoldLoansPage() {
           <form id="edit-gold-rate-form" onSubmit={handleSaveRates} className="space-y-3.5">
             <div className="rounded-xl border border-amber-200/70 bg-amber-50/40 p-4 space-y-3.5">
               <Input
-                label="24K Gold Rate (₹ / gram)"
-                type="number"
-                min={1}
-                value={rateDraft.rate24KPerGram}
-                onChange={(e) => setRateDraft({ ...rateDraft, rate24KPerGram: e.target.value })}
-                required
-              />
-              <Input
                 label="22K Gold Rate (₹ / gram)"
                 type="number"
                 min={1}
                 value={rateDraft.rate22KPerGram}
                 onChange={(e) => setRateDraft({ ...rateDraft, rate22KPerGram: e.target.value })}
+                required
+              />
+              <Input
+                label="20K Gold Rate (₹ / gram)"
+                type="number"
+                min={1}
+                value={rateDraft.rate20KPerGram}
+                onChange={(e) => setRateDraft({ ...rateDraft, rate20KPerGram: e.target.value })}
                 required
               />
               <Input

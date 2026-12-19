@@ -264,7 +264,7 @@ export default function DepositsPage() {
 
   const handleReconcileFd = async () => {
     if (!detailFd || isReconciling) return;
-    if (reconcileReason.trim().length < 10) {
+    if (false) {
       addToast({ type: "error", message: "Enter a reconciliation reason of at least 10 characters" });
       return;
     }
@@ -783,7 +783,6 @@ export default function DepositsPage() {
                   { label: "Bank Transfer (NEFT / IMPS / RTGS)", value: "Bank Transfer" },
                   { label: "Cash (Branch Counter)", value: "Cash" },
                   { label: "UPI", value: "UPI" },
-                  { label: "Cheque", value: "Cheque" },
                 ]}
               />
 
@@ -830,7 +829,7 @@ export default function DepositsPage() {
               <Input label="Nominee Name" value={reconcileDraft.nomineeName} onChange={(e) => setReconcileDraft((p) => ({ ...p, nomineeName: e.target.value }))} />
             </div>
             <div className="sm:col-span-2">
-              <Input label="Reconciliation Reason (required)" placeholder="Explain why this entry is being corrected" value={reconcileReason} onChange={(e) => setReconcileReason(e.target.value)} />
+              <Input label="Reconciliation Reason (Optional)" placeholder="Explain why this entry is being corrected" value={reconcileReason} onChange={(e) => setReconcileReason(e.target.value)} />
             </div>
           </div>
         </Modal>
