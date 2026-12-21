@@ -93,7 +93,7 @@ export default function LedgerPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [form, setForm] = useState({
-    ledgerCategory: "gold_loan" as LedgerCategory,
+    ledgerCategory: "cash_bank" as LedgerCategory,
     accountHead: ACCOUNT_HEAD_OPTIONS.gold_loan[0],
     date: toIsoDate(new Date()),
     subLedger: "",

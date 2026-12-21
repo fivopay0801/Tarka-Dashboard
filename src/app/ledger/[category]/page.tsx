@@ -363,7 +363,33 @@ export default function LedgerCategoryDetailPage() {
       render: (v) => <span className="font-semibold text-neutral-900">{String(v)}</span>,
     },
     { key: "subLedger", header: "Ref No" },
-    { key: "particulars", header: "Details" },
+    {
+      key: "particulars",
+      header: "Details",
+      render: (v) => {
+        const text = String(v || "");
+        const match = text.match(/^(.*?)(Int\s+[\d,.]+,\s*Prin\s+[\d,.]+)(.*)$/i);
+        if (!match) return text;
+        const [, prefix, intPrin, suffix] = match;
+        const parts = intPrin.split(",").map((s) => s.trim());
+        return (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span>{prefix}</span>
+            {parts[0] && (
+              <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">
+                {parts[0]}
+              </span>
+            )}
+            {parts[1] && (
+              <span className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                {parts[1]}
+              </span>
+            )}
+            {suffix && <span>{suffix}</span>}
+          </span>
+        );
+      },
+    },
     {
       key: "paymentMode",
       header: "Mode",
@@ -409,11 +435,38 @@ export default function LedgerCategoryDetailPage() {
     },
   ];
 
+  const goldLoanCreditSplit = useMemo(() => {
+    if (params.category !== "gold_loan") return null;
+    let interest = 0;
+    let principal = 0;
+    for (const e of visibleEntries) {
+      if (e.type !== "Credit") continue;
+      const head = (e.accountHead || "").toLowerCase();
+      const details = e.particulars || "";
+      if (head.includes("principal") || details.toLowerCase().includes("principal repayment")) {
+        principal += e.amount;
+      } else if (head.includes("interest")) {
+        interest += e.amount;
+      } else {
+        const match = details.match(/Int\s+([\d,.]+),\s*Prin\s+([\d,.]+)/i);
+        if (match) {
+          interest += Number(match[1].replace(/,/g, "")) || 0;
+          principal += Number(match[2].replace(/,/g, "")) || 0;
+        } else {
+          interest += e.amount;
+        }
+      }
+    }
+    return { interest, principal };
+  }, [params.category, visibleEntries]);
+
   const summaryCards = [
     {
       label: "Money In (Credits)",
       value: formatINR(categoryTotals.totalCredits),
-      sub: `Across ${categoryTotals.count} entries`,
+      sub: goldLoanCreditSplit
+        ? `Interest: ${formatINR(goldLoanCreditSplit.interest)} • Principal: ${formatINR(goldLoanCreditSplit.principal)}`
+        : `Across ${categoryTotals.count} entries`,
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/60 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
       icon: <ArrowDownLeft className="h-4 w-4" />,

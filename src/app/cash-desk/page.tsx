@@ -770,6 +770,89 @@ export default function CashDeskPage() {
                     </div>
                   )}
                 </section>
+
+                {/* Past Days Cash Desk History */}
+                <section className={`${cardClass} overflow-hidden p-0`}>
+                  <div className="border-b border-neutral-100 px-5 py-4 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-extrabold text-neutral-900">
+                        Past Days Cash Desk History
+                      </h2>
+                      <p className="mt-0.5 text-xs text-neutral-500">
+                        Opening, expected closing, counted closing, and variance records across recent days.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-bold text-neutral-700">
+                      {desk?.recent_sessions?.length || 0} sessions
+                    </span>
+                  </div>
+                  {!desk?.recent_sessions?.length ? (
+                    <div className="px-5 py-8 text-center text-xs text-neutral-500">
+                      No past Cash Desk sessions recorded yet.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-175 text-left text-sm">
+                        <thead className="bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500">
+                          <tr>
+                            <th className="px-5 py-3 font-bold">Date</th>
+                            <th className="px-5 py-3 text-right font-bold">Opening Cash</th>
+                            <th className="px-5 py-3 text-right font-bold">Expected Closing</th>
+                            <th className="px-5 py-3 text-right font-bold">Counted Closing</th>
+                            <th className="px-5 py-3 text-right font-bold">Variance</th>
+                            <th className="px-5 py-3 font-bold">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-neutral-100">
+                          {desk.recent_sessions.map((s) => (
+                            <tr key={s.id} className="hover:bg-neutral-50/70">
+                              <td className="px-5 py-3 font-bold text-neutral-900">
+                                {formatDateIN(s.business_date)}
+                              </td>
+                              <td className="px-5 py-3 text-right font-semibold text-neutral-800">
+                                {formatINR(Number(s.opening_cash_amount || 0))}
+                              </td>
+                              <td className="px-5 py-3 text-right font-semibold text-neutral-800">
+                                {s.expected_closing_amount !== null && s.expected_closing_amount !== undefined
+                                  ? formatINR(Number(s.expected_closing_amount))
+                                  : "—"}
+                              </td>
+                              <td className="px-5 py-3 text-right font-semibold text-neutral-800">
+                                {s.closing_cash_amount !== null && s.closing_cash_amount !== undefined
+                                  ? formatINR(Number(s.closing_cash_amount))
+                                  : "—"}
+                              </td>
+                              <td
+                                className={`px-5 py-3 text-right font-bold ${
+                                  Number(s.closing_variance || 0) === 0
+                                    ? "text-emerald-700"
+                                    : "text-amber-700"
+                                }`}
+                              >
+                                {s.closing_variance !== null && s.closing_variance !== undefined
+                                  ? formatINR(Number(s.closing_variance))
+                                  : "—"}
+                              </td>
+                              <td className="px-5 py-3">
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                                    s.status === "closed"
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : s.status === "pending_review"
+                                        ? "bg-amber-50 text-amber-700"
+                                        : "bg-blue-50 text-primary-700"
+                                  }`}
+                                >
+                                  {s.status.replaceAll("_", " ")}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
               </>
             )}
           </>

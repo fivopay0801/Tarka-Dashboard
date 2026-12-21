@@ -66,7 +66,7 @@ export const ACCOUNT_HEAD_OPTIONS: Record<LedgerCategory, string[]> = {
   gold_loan: ["Gold Loan Interest Income", "Gold Loan Principal Disbursed", "Gold Loan Principal Recovery"],
   fixed_deposit: ["Fixed Deposit Mobilization", "Fixed Deposit Interest Payout", "Fixed Deposit Maturity Closure"],
   share_capital: ["Share Capital A/c", "Share Dividend Payout"],
-  cash_bank: ["Cash in Hand", "Society Bank Current A/c", "UPI / NEFT Clearing A/c"],
+  cash_bank: ["Cash in Hand"],
   income_expense: ["Gold Valuation & Processing Fee", "Society Operating Expenses", "Appraiser & Misc Charges"],
 };
 

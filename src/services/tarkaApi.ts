@@ -437,6 +437,7 @@ export interface BackendCashDeskState {
   business_date: string;
   session: BackendCashSession | null;
   previous_closed_session: BackendCashSession | null;
+  recent_sessions?: BackendCashSession[];
   entries: Array<BackendLedgerEntry & { cash_amount: number }>;
   denomination_summary: BackendDenominationSummary;
   summary: {

@@ -161,16 +161,9 @@ export default function GoldLoanCollectionsPage() {
       key: "loanNo",
       header: t("goldLoans.colLoanKhata", "Loan / Khata No"),
       render: (v, row) => (
-        <div>
-          <Link href={`/gold-loans/${row.id}`} className="font-bold text-primary-700 hover:underline">
-            {String(v)}
-          </Link>
-          {row.assignmentNote && (
-            <p className="text-[11px] text-neutral-500 mt-0.5 truncate max-w-50">
-              {row.assignmentNote}
-            </p>
-          )}
-        </div>
+        <Link href={`/gold-loans/${row.id}`} className="font-bold text-primary-700 hover:underline">
+          {String(v)}
+        </Link>
       ),
     },
     {
@@ -200,6 +193,18 @@ export default function GoldLoanCollectionsPage() {
           )}
         </div>
       ),
+    },
+    {
+      key: "assignmentNote",
+      header: "Notes",
+      render: (v) =>
+        v ? (
+          <span className="inline-block rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-900">
+            {String(v)}
+          </span>
+        ) : (
+          <span className="text-xs text-neutral-400">—</span>
+        ),
     },
     {
       key: "outstandingPrincipal",
