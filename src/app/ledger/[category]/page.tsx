@@ -330,7 +330,7 @@ export default function LedgerCategoryDetailPage() {
       ? `From ${formatDateIN(fromDate)}`
       : toDate
       ? `Up to ${formatDateIN(toDate)}`
-      : "All Dates";
+      : t("ledger.allDates", "All Dates");
 
   const rowsForExport = visibleEntries.map((e) => ({
     ...e,
@@ -340,16 +340,16 @@ export default function LedgerCategoryDetailPage() {
   const columns: TableColumn<LedgerEntryRecord>[] = [
     {
       key: "voucherNo",
-      header: "Entry No",
+      header: t("ledger.colEntryNo", "Entry No"),
       sortable: true,
       render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
     },
-    { key: "date", header: "Date", sortable: true, render: (v) => formatDateIN(String(v)) },
+    { key: "date", header: t("ledger.colDate", "Date"), sortable: true, render: (v) => formatDateIN(String(v)) },
     ...(tileId === "all" || isDenominationsBook
       ? [
           {
             key: "ledgerCategory" as const,
-            header: "Book",
+            header: t("ledger.colBook", "Book"),
             render: (v: unknown) => (
               <Badge variant="neutral">{CATEGORY_LABEL_MAP[v as LedgerCategory] || String(v)}</Badge>
             ),
@@ -358,14 +358,14 @@ export default function LedgerCategoryDetailPage() {
       : []),
     {
       key: "accountHead",
-      header: "Account",
+      header: t("ledger.colAccount", "Account"),
       sortable: true,
       render: (v) => <span className="font-semibold text-neutral-900">{String(v)}</span>,
     },
-    { key: "subLedger", header: "Ref No" },
+    { key: "subLedger", header: t("ledger.colRefNo", "Ref No") },
     {
       key: "particulars",
-      header: "Details",
+      header: t("ledger.colDetails", "Details"),
       render: (v) => {
         const text = String(v || "");
         const match = text.match(/^(.*?)(Int\s+[\d,.]+,\s*Prin\s+[\d,.]+)(.*)$/i);
@@ -392,14 +392,14 @@ export default function LedgerCategoryDetailPage() {
     },
     {
       key: "paymentMode",
-      header: "Mode",
+      header: t("ledger.colMode", "Mode"),
       render: (v) => (
         <Badge variant={v === "Cash" ? "success" : "neutral"}>{v ? String(v) : "—"}</Badge>
       ),
     },
     {
       key: "type",
-      header: "Direction",
+      header: t("ledger.colDirection", "Direction"),
       render: (v) => (
         <Badge dot variant={v === "Credit" ? "success" : "warning"}>
           {v === "Credit" ? "Money In" : "Money Out"}
@@ -408,7 +408,7 @@ export default function LedgerCategoryDetailPage() {
     },
     {
       key: "amount",
-      header: "Amount",
+      header: t("ledger.colAmount", "Amount"),
       render: (v, row) => (
         <span className={`font-extrabold ${row.type === "Credit" ? "text-emerald-700" : "text-neutral-800"}`}>
           {formatINR(Number(v))}
@@ -417,7 +417,7 @@ export default function LedgerCategoryDetailPage() {
     },
     {
       key: "id",
-      header: "Notes",
+      header: t("ledger.colNotes", "Notes"),
       render: (_, row) =>
         row.paymentMode === "Cash" && row.cashDenominations ? (
           <button
@@ -462,27 +462,27 @@ export default function LedgerCategoryDetailPage() {
 
   const summaryCards = [
     {
-      label: "Money In (Credits)",
+      label: t("ledger.moneyInCredits", "Money In (Credits)"),
       value: formatINR(categoryTotals.totalCredits),
       sub: goldLoanCreditSplit
         ? `Interest: ${formatINR(goldLoanCreditSplit.interest)} • Principal: ${formatINR(goldLoanCreditSplit.principal)}`
-        : `Across ${categoryTotals.count} entries`,
+        : `${t("ledger.acrossLabel", "Across")} ${categoryTotals.count} ${t("ledger.entriesWord", "entries")}`,
       cardClass: "bg-linear-to-br from-emerald-50 via-white to-emerald-50/60 border-emerald-200/80",
       iconClass: "bg-emerald-100 text-emerald-700",
       icon: <ArrowDownLeft className="h-4 w-4" />,
     },
     {
-      label: "Money Out (Debits)",
+      label: t("ledger.moneyOutDebits", "Money Out (Debits)"),
       value: formatINR(categoryTotals.totalDebits),
-      sub: "Total payouts & disbursements",
+      sub: t("ledger.totalPayoutsSub", "Total payouts & disbursements"),
       cardClass: "bg-linear-to-br from-amber-50 via-white to-orange-50/60 border-amber-200/80",
       iconClass: "bg-amber-100 text-amber-700",
       icon: <ArrowUpRight className="h-4 w-4" />,
     },
     {
-      label: "Book Difference",
+      label: t("ledger.bookDifference", "Book Difference"),
       value: formatINR(Math.abs(categoryTotals.netBalance)),
-      sub: `${categoryTotals.netBalance >= 0 ? "More money in" : "More money out"} • ${dateRangeLabel}`,
+      sub: `${categoryTotals.netBalance >= 0 ? t("ledger.moreMoneyIn", "More money in") : t("ledger.moreMoneyOut", "More money out")} • ${dateRangeLabel}`,
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/60 border-blue-200/80",
       iconClass: "bg-blue-100 text-primary-700",
       icon: <BookOpen className="h-4 w-4" />,
@@ -520,7 +520,7 @@ export default function LedgerCategoryDetailPage() {
                 className="bg-white/15 border border-white/25 text-white hover:bg-white/25 font-bold"
                 icon={<ArrowLeft className="h-3.5 w-3.5" />}
               >
-                All Books
+                {t("ledger.allBooks", "All Books")}
               </Button>
             </Link>
             <Button
@@ -553,7 +553,7 @@ export default function LedgerCategoryDetailPage() {
               icon={<Plus className="h-4 w-4" />}
               onClick={() => setVoucherOpen(true)}
             >
-              Add New Entry
+              {t("ledger.addNewEntry", "Add New Entry")}
             </Button>
           </div>
         </div>
@@ -580,13 +580,13 @@ export default function LedgerCategoryDetailPage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-neutral-600 mr-1 flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5 text-primary-600" />
-                Period:
+                {t("ledger.periodLabel", "Period:")}
               </span>
               {[
-                { label: "All Dates", action: () => applyDatePreset("all"), active: !fromDate && !toDate },
-                { label: "Today", action: () => applyDatePreset("today"), active: fromDate === todayStr && toDate === todayStr },
-                { label: "Last 7 Days", action: () => applyDatePreset("7d"), active: fromDate === d7Range.from && toDate === d7Range.to },
-                { label: "This Month", action: () => applyDatePreset("month"), active: fromDate === monthRange.from && toDate === monthRange.to },
+                { label: t("ledger.allDates", "All Dates"), action: () => applyDatePreset("all"), active: !fromDate && !toDate },
+                { label: t("ledger.today", "Today"), action: () => applyDatePreset("today"), active: fromDate === todayStr && toDate === todayStr },
+                { label: t("ledger.last7Days", "Last 7 Days"), action: () => applyDatePreset("7d"), active: fromDate === d7Range.from && toDate === d7Range.to },
+                { label: t("ledger.thisMonth", "This Month"), action: () => applyDatePreset("month"), active: fromDate === monthRange.from && toDate === monthRange.to },
               ].map((preset) => (
                 <button
                   key={preset.label}
@@ -604,14 +604,14 @@ export default function LedgerCategoryDetailPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <label className="font-semibold text-neutral-600">From</label>
+              <label className="font-semibold text-neutral-600">{t("ledger.fromLabel", "From")}</label>
               <input
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
                 className="h-9 px-3 rounded-lg border border-border bg-neutral-50 text-xs text-neutral-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
               />
-              <label className="font-semibold text-neutral-600">To</label>
+              <label className="font-semibold text-neutral-600">{t("ledger.toLabel", "To")}</label>
               <input
                 type="date"
                 value={toDate}
@@ -634,9 +634,9 @@ export default function LedgerCategoryDetailPage() {
             <div className="flex items-center gap-2">
               <div className="flex-1 flex items-center gap-1 bg-neutral-100 p-1 rounded-xl">
                 {[
-                  { id: "all" as const, label: "All" },
-                  { id: "Credit" as const, label: "Money In" },
-                  { id: "Debit" as const, label: "Money Out" },
+                  { id: "all" as const, label: t("ledger.allFilter", "All") },
+                  { id: "Credit" as const, label: t("ledger.moneyIn", "Money In") },
+                  { id: "Debit" as const, label: t("ledger.moneyOut", "Money Out") },
                 ].map((opt) => (
                   <button
                     key={opt.id}
@@ -681,15 +681,18 @@ export default function LedgerCategoryDetailPage() {
                 </div>
                 <div>
                   <h2 className="text-sm font-extrabold text-neutral-900">
-                    Branch Cash Drawer Denomination Register ({dateRangeLabel})
+                    {t("ledger.drawerRegisterTitle", "Branch Cash Drawer Denomination Register")} ({dateRangeLabel})
                   </h2>
                   <p className="text-xs text-neutral-500">
-                    Physical note &amp; coin counts received vs paid out across all branch cash transactions
+                    {t(
+                      "ledger.drawerRegisterSub",
+                      "Physical note & coin counts received vs paid out across all branch cash transactions"
+                    )}
                   </p>
                 </div>
               </div>
               <Badge variant="success">
-                Net Cash Drawer: {formatINR(categoryTotals.netBalance)}
+                {t("ledger.netCashDrawer", "Net Cash Drawer:")} {formatINR(categoryTotals.netBalance)}
               </Badge>
             </div>
             <div className="overflow-x-auto rounded-xl border border-neutral-300 bg-white">
@@ -697,19 +700,19 @@ export default function LedgerCategoryDetailPage() {
                 <thead>
                   <tr className="bg-neutral-100 text-neutral-700">
                     <th className="border border-neutral-300 px-3 py-2 text-left font-extrabold">
-                      Denomination
+                      {t("ledger.colDenomination", "Denomination")}
                     </th>
                     <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-emerald-800">
-                      In (Count)
+                      {t("ledger.colInCount", "In (Count)")}
                     </th>
                     <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-amber-800">
-                      Out (Count)
+                      {t("ledger.colOutCount", "Out (Count)")}
                     </th>
                     <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-primary-800">
-                      Net (Count)
+                      {t("ledger.colNetCount", "Net (Count)")}
                     </th>
                     <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold">
-                      Net Value (₹)
+                      {t("ledger.colNetValue", "Net Value (₹)")}
                     </th>
                   </tr>
                 </thead>
@@ -740,7 +743,7 @@ export default function LedgerCategoryDetailPage() {
                 </tbody>
                 <tfoot>
                   <tr className="bg-emerald-50/70 font-extrabold text-neutral-900">
-                    <td className="border border-neutral-300 px-3 py-2">Total</td>
+                    <td className="border border-neutral-300 px-3 py-2">{t("ledger.totalRow", "Total")}</td>
                     <td className="border border-neutral-300 px-3 py-2 text-right text-emerald-800 tabular-nums">
                       {INR_DENOMINATIONS.reduce((sum, d) => sum + drawerTotals[d].inCount, 0)}
                     </td>
@@ -767,10 +770,10 @@ export default function LedgerCategoryDetailPage() {
           <div className="flex items-center justify-between pb-3 border-b border-border-light">
             <div>
               <h2 className="text-base font-bold text-neutral-900">
-                {tileMeta.title} Entries ({visibleEntries.length})
+                {tileMeta.title} {t("ledger.entriesSuffix", "Entries")} ({visibleEntries.length})
               </h2>
               <p className="text-xs text-neutral-500 mt-0.5">
-                Showing entries only for {tileMeta.title}
+                {t("ledger.showingEntriesFor", "Showing entries only for")} {tileMeta.title}
               </p>
             </div>
             <Badge variant="info">{dateRangeLabel}</Badge>

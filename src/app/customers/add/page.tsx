@@ -212,9 +212,9 @@ export default function AddCustomerPage() {
 
     addToast({
       type: "success",
-      message: form.approvedByManager
-        ? `Member onboarding submitted with ${uploadedFiles.length} file(s) (Approved by Manager)`
-        : `Member onboarding submitted with ${uploadedFiles.length} file(s)`,
+      message: `${t("customers.onboardingSubmittedToast", "Member onboarding submitted")} (${uploadedFiles.length})${
+        form.approvedByManager ? ` • ${t("customers.approvedByManagerLabel", "Approved by Manager")}` : ""
+      }`,
     });
     router.push("/customers");
   };
@@ -304,13 +304,21 @@ export default function AddCustomerPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Input
-                    label={form.approvedByManager ? "Aadhaar Number (Optional)" : "Aadhaar Number *"}
+                    label={
+                      form.approvedByManager
+                        ? t("customers.aadhaarNumberOptional", "Aadhaar Number (Optional)")
+                        : t("customers.aadhaarNumberLabel", "Aadhaar Number *")
+                    }
                     placeholder="XXXX-XXXX-1234"
                     value={form.aadhaarNo}
                     onChange={(e) => setForm({ ...form, aadhaarNo: e.target.value })}
                   />
                   <Input
-                    label={form.approvedByManager ? "PAN Number (Optional)" : "PAN Number *"}
+                    label={
+                      form.approvedByManager
+                        ? t("customers.panNumberOptional", "PAN Number (Optional)")
+                        : t("customers.panNumberLabel", "PAN Number *")
+                    }
                     placeholder="ABCDE1234F"
                     value={form.panNo}
                     onChange={(e) => setForm({ ...form, panNo: e.target.value })}
@@ -338,11 +346,20 @@ export default function AddCustomerPage() {
                             form.approvedByManager ? "text-emerald-700" : "text-amber-700"
                           }`}
                         />
-                        <span className="text-sm font-bold text-neutral-900">Approved by Manager</span>
-                        {form.approvedByManager && <Badge variant="success">Exception Approved</Badge>}
+                        <span className="text-sm font-bold text-neutral-900">
+                          {t("customers.approvedByManagerLabel", "Approved by Manager")}
+                        </span>
+                        {form.approvedByManager && (
+                          <Badge variant="success">
+                            {t("customers.exceptionApprovedBadge", "Exception Approved")}
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-xs text-neutral-600 mt-0.5">
-                        Check this if Aadhaar Number or PAN Number is unavailable and onboarding is approved by the Society Manager.
+                        {t(
+                          "customers.approvedByManagerHelp",
+                          "Check this if Aadhaar Number or PAN Number is unavailable and onboarding is approved by the Society Manager."
+                        )}
                       </p>
                     </div>
                   </label>
@@ -387,15 +404,15 @@ export default function AddCustomerPage() {
                   </div>
                   <div className="space-y-1">
                     <p className="text-sm font-bold text-neutral-900">
-                      Click to upload or drag & drop Aadhaar, PAN & Member Photo
+                      {t("customers.uploadTitle", "Click to upload or drag & drop Aadhaar, PAN & Member Photo")}
                     </p>
                     <p className="text-xs text-neutral-500">
-                      Supports JPG, PNG, WEBP, PDF (up to 5 MB per file)
+                      {t("customers.uploadSub", "Supports JPG, PNG, WEBP, PDF (up to 5 MB per file)")}
                     </p>
                   </div>
                   <div>
                     <span className="inline-flex items-center px-3.5 py-1.5 rounded-xl bg-white border border-blue-200 text-xs font-bold text-primary-700 shadow-2xs">
-                      Browse Files
+                      {t("customers.browseFiles", "Browse Files")}
                     </span>
                   </div>
                 </div>
@@ -404,7 +421,7 @@ export default function AddCustomerPage() {
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                        Uploaded Documents ({uploadedFiles.length})
+                        {t("customers.uploadedDocumentsTitle", "Uploaded Documents")} ({uploadedFiles.length})
                       </p>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -435,10 +452,10 @@ export default function AddCustomerPage() {
                                 onChange={(e) => updateDocType(doc.id, e.target.value as KycDocType)}
                                 className="rounded-lg border border-border-light bg-white px-2 py-0.5 text-[11px] font-semibold text-neutral-700 focus:outline-none"
                               >
-                                <option value="Aadhaar">Aadhaar</option>
-                                <option value="PAN">PAN</option>
-                                <option value="Member Photo">Member Photo</option>
-                                <option value="Other">Other</option>
+                                <option value="Aadhaar">{t("customers.docAadhaar", "Aadhaar")}</option>
+                                <option value="PAN">{t("customers.docPan", "PAN")}</option>
+                                <option value="Member Photo">{t("customers.docMemberPhoto", "Member Photo")}</option>
+                                <option value="Other">{t("customers.docOther", "Other")}</option>
                               </select>
                             </div>
                           </div>
@@ -464,36 +481,38 @@ export default function AddCustomerPage() {
                 {missingAadhaarOrPan && form.approvedByManager && (
                   <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
                     <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0" />
-                    <span>KYC Exemption: Aadhaar/PAN missing — Approved by Manager</span>
+                    <span>{t("customers.kycExemptionBanner", "KYC Exemption: Aadhaar/PAN missing — Approved by Manager")}</span>
                   </div>
                 )}
                 {uploadedFiles.length > 0 && (
                   <div className="flex items-center gap-2 p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800">
                     <FileText className="h-4 w-4 text-blue-700 shrink-0" />
-                    <span>{uploadedFiles.length} KYC document(s) attached for onboarding</span>
+                    <span>
+                      {uploadedFiles.length} {t("customers.kycDocsAttached", "KYC document(s) attached for onboarding")}
+                    </span>
                   </div>
                 )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Input
-                    label="Society Office"
+                    label={t("customers.societyOfficeLabel", "Society Office")}
                     value={form.branch}
                     disabled
-                    helperText="Single-branch society setup"
+                    helperText={t("customers.singleBranchHelp", "Single-branch society setup")}
                   />
                   <Input
-                    label="Nominee Name"
-                    placeholder="Nominee full name"
+                    label={t("customers.nomineeNameLabel", "Nominee Name")}
+                    placeholder={t("customers.nomineeNamePh", "Nominee full name")}
                     value={form.nomineeName}
                     onChange={(e) => setForm({ ...form, nomineeName: e.target.value })}
                   />
                   <Select
-                    label="Nominee Relationship"
+                    label={t("customers.nomineeRelationLabel", "Nominee Relationship")}
                     value={form.nomineeRelation}
                     onChange={(e) => setForm({ ...form, nomineeRelation: e.target.value })}
                     options={[
-                      { label: "Spouse", value: "Spouse" },
-                      { label: "Son / Daughter", value: "Child" },
-                      { label: "Parent", value: "Parent" },
+                      { label: t("customers.relSpouse", "Spouse"), value: "Spouse" },
+                      { label: t("customers.relChild", "Son / Daughter"), value: "Child" },
+                      { label: t("customers.relParent", "Parent"), value: "Parent" },
                     ]}
                   />
                 </div>
@@ -501,18 +520,21 @@ export default function AddCustomerPage() {
                 <div className="pt-4 border-t border-border-light space-y-3">
                   <div>
                     <h3 className="text-sm font-bold text-neutral-900">
-                      Reference Member / Introducer (Optional)
+                      {t("customers.refSectionTitle", "Reference Member / Introducer (Optional)")}
                     </h3>
                     <p className="text-xs text-neutral-500">
-                      Enter an existing Member ID (e.g. 1000001) or 10-digit Mobile to auto-fill introducer details.
+                      {t(
+                        "customers.refSectionSub",
+                        "Enter an existing Member ID (e.g. 1000001) or 10-digit Mobile to auto-fill introducer details."
+                      )}
                     </p>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                     <div className="flex items-end gap-2">
                       <div className="flex-1">
                         <Input
-                          label="Reference Member ID / Mobile"
-                          placeholder="e.g. 1000001 or 98XXXXXXXX"
+                          label={t("customers.refMemberLabel", "Reference Member ID / Mobile")}
+                          placeholder={t("customers.refMemberPh", "e.g. 1000001 or 98XXXXXXXX")}
                           value={form.referenceMemberNumber}
                           onChange={(e) => {
                             setForm({ ...form, referenceMemberNumber: e.target.value });
@@ -546,12 +568,14 @@ export default function AddCustomerPage() {
                           }
                         }}
                       >
-                        {refLookupState === "loading" ? "Checking..." : "Lookup"}
+                        {refLookupState === "loading"
+                          ? t("customers.checkingBtn", "Checking...")
+                          : t("customers.lookupBtn", "Lookup")}
                       </Button>
                     </div>
                     <Input
-                      label="Reference Person Name"
-                      placeholder="Introducer full name"
+                      label={t("customers.refPersonLabel", "Reference Person Name")}
+                      placeholder={t("customers.refPersonPh", "Introducer full name")}
                       value={form.referencePersonName}
                       onChange={(e) => setForm({ ...form, referencePersonName: e.target.value })}
                     />
@@ -588,7 +612,9 @@ export default function AddCustomerPage() {
                   disabled={isSubmitting}
                   icon={<CheckCircle2 className="h-4 w-4" />}
                 >
-                  {isSubmitting ? "Creating Member..." : "Submit Member Onboarding"}
+                  {isSubmitting
+                    ? t("customers.creatingMember", "Creating Member...")
+                    : t("customers.submitOnboardingBtn", "Submit Member Onboarding")}
                 </Button>
               )}
             </div>

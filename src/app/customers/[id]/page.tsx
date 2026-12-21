@@ -313,7 +313,7 @@ export default function CustomerDetailPage() {
       header: "Certificate No",
       render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
     },
-    { key: "shares", header: "Shares" },
+    { key: "shares", header: t("customers.sharesTab", "Shares") },
     { key: "faceValue", header: "Face Value", render: (v) => formatINR(Number(v)) },
     { key: "totalAmount", header: "Total Amount", render: (v) => <span className="font-extrabold text-emerald-700">{formatINR(Number(v))}</span> },
     { key: "paymentMode", header: "Mode" },
@@ -759,7 +759,7 @@ export default function CustomerDetailPage() {
                     <Table
                       data={memberDeposits}
                       columns={depositColumns}
-                      emptyMessage="No Fixed Deposits held by this member"
+                      emptyMessage={t("customers.emptyDeposits", "No Fixed Deposits held by this member")}
                     />
                   </div>
                 ),
@@ -784,7 +784,7 @@ export default function CustomerDetailPage() {
                     <Table
                       data={memberLoans}
                       columns={loanColumns}
-                      emptyMessage="No Gold Loans held by this member"
+                      emptyMessage={t("customers.emptyLoans", "No Gold Loans held by this member")}
                     />
                   </div>
                 ),

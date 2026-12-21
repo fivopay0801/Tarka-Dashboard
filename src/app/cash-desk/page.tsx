@@ -388,8 +388,10 @@ export default function CashDeskPage() {
           <div className={`${cardClass} flex items-start gap-3 border-amber-200 bg-amber-50`}>
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
             <p className="text-sm text-amber-900">
-              Cash Desk requires a live backend session. Sign in with your staff account to
-              manage the branch drawer.
+              {t(
+                "cashDesk.requiresBackendSession",
+                "Cash Desk requires a live backend session. Sign in with your staff account to manage the branch drawer."
+              )}
             </p>
           </div>
         )}
@@ -415,7 +417,9 @@ export default function CashDeskPage() {
             </div>
 
             {loading && !desk ? (
-              <div className={`${cardClass} text-sm text-neutral-500`}>Loading branch cash activity…</div>
+              <div className={`${cardClass} text-sm text-neutral-500`}>
+                {t("cashDesk.loadingActivity", "Loading branch cash activity…")}
+              </div>
             ) : (
               <>
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -439,15 +443,17 @@ export default function CashDeskPage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <h2 className="text-base font-extrabold text-neutral-900">
-                          Close today&apos;s drawer
+                          {t("cashDesk.closeDrawerTitle", "Close today's drawer")}
                         </h2>
                         <p className="mt-1 text-xs text-neutral-500">
-                          Count physical cash. Expected cash is calculated from opening balance
-                          plus/minus cash-backed ledger activity.
+                          {t(
+                            "cashDesk.closeDrawerSub",
+                            "Count physical cash. Expected cash is calculated from opening balance plus/minus cash-backed ledger activity."
+                          )}
                         </p>
                       </div>
                       <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
-                        Session open
+                        {t("cashDesk.sessionOpen", "Session open")}
                       </span>
                     </div>
                     <CashDenominationInput
@@ -495,7 +501,7 @@ export default function CashDeskPage() {
                           disabled={closingActionBlocked}
                           icon={<CheckCircle2 className="h-4 w-4" />}
                         >
-                          Close Cash Desk
+                          {t("cashDesk.closeCashDeskBtn", "Close Cash Desk")}
                         </Button>
                       )}
                     </div>
@@ -560,19 +566,22 @@ export default function CashDeskPage() {
                       <div>
                         <h2 className="font-extrabold text-amber-950">{t("cashDesk.varianceReview", "Cash variance needs review")}</h2>
                         <p className="mt-1 text-sm text-amber-900">
-                          Expected {formatINR(Number(session.expected_closing_amount || 0))}; counted{" "}
-                          {formatINR(Number(session.closing_cash_amount || 0))}; difference{" "}
+                          {t("cashDesk.expectedWord", "Expected")}{" "}
+                          {formatINR(Number(session.expected_closing_amount || 0))};{" "}
+                          {t("cashDesk.countedWord", "counted")}{" "}
+                          {formatINR(Number(session.closing_cash_amount || 0))};{" "}
+                          {t("cashDesk.differenceWord", "difference")}{" "}
                           {formatINR(Math.abs(Number(session.closing_variance || 0)))}.
                         </p>
                         {session.closing_reason && (
                           <p className="mt-2 text-xs text-amber-900">
-                            Closing note: {session.closing_reason}
+                            {t("cashDesk.closingNoteLabel", "Closing note:")} {session.closing_reason}
                           </p>
                         )}
                       </div>
                       {canApproveVariance && (
                         <Button onClick={() => void handleApprove()} loading={saving}>
-                          Approve &amp; close session
+                          {t("cashDesk.approveCloseBtn", "Approve & close session")}
                         </Button>
                       )}
                     </div>
@@ -585,17 +594,19 @@ export default function CashDeskPage() {
                       <div>
                         <h2 className="font-extrabold text-emerald-950">{t("cashDesk.deskClosed", "Cash Desk closed")}</h2>
                         <p className="mt-1 text-sm text-emerald-900">
-                          Counted {formatINR(Number(session.closing_cash_amount || 0))} against
-                          expected {formatINR(Number(session.expected_closing_amount || 0))}.
+                          {t("cashDesk.countedCapWord", "Counted")}{" "}
+                          {formatINR(Number(session.closing_cash_amount || 0))}{" "}
+                          {t("cashDesk.againstExpectedWord", "against expected")}{" "}
+                          {formatINR(Number(session.expected_closing_amount || 0))}.
                         </p>
                       </div>
                       <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-emerald-800">
                         {session.closed_at
-                          ? `Closed ${new Date(session.closed_at).toLocaleTimeString("en-IN", {
+                          ? `${t("cashDesk.closedWord", "Closed")} ${new Date(session.closed_at).toLocaleTimeString("en-IN", {
                               hour: "2-digit",
                               minute: "2-digit",
                             })}`
-                          : "Closed"}
+                          : t("cashDesk.closedWord", "Closed")}
                       </span>
                     </div>
                   </section>
@@ -605,16 +616,18 @@ export default function CashDeskPage() {
                   <section className={`${cardClass} space-y-4`}>
                     <div>
                       <h2 className="text-base font-extrabold text-neutral-900">
-                        Open today&apos;s Cash Desk
+                        {t("cashDesk.openDrawerTitle", "Open today's Cash Desk")}
                       </h2>
                       <p className="mt-1 text-xs text-neutral-500">
-                        Count the drawer before taking or paying out cash. Today&apos;s cash
-                        transactions will then be linked to this session.
+                        {t(
+                          "cashDesk.openDrawerSub",
+                          "Count the drawer before taking or paying out cash. Today's cash transactions will then be linked to this session."
+                        )}
                       </p>
                     </div>
                     {previousClose !== null && (
                       <div className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-950">
-                        Previous approved closing balance:{" "}
+                        {t("cashDesk.prevClosingBalance", "Previous approved closing balance:")}{" "}
                         <strong>{formatINR(Number(previousClose))}</strong>
                       </div>
                     )}
@@ -661,7 +674,7 @@ export default function CashDeskPage() {
                           loading={saving}
                           disabled={openingActionBlocked}
                         >
-                          Open Cash Desk
+                          {t("cashDesk.openCashDeskBtn", "Open Cash Desk")}
                         </Button>
                       </div>
                     )}
@@ -671,8 +684,10 @@ export default function CashDeskPage() {
                 {!session && !canOpenDesk && (
                   <div className={cardClass}>
                     <p className="text-sm text-neutral-600">
-                      No Cash Desk session is open. Your role does not have permission to open
-                      it; ask the director to update access in the RBAC matrix.
+                      {t(
+                        "cashDesk.noSessionNoPermission",
+                        "No Cash Desk session is open. Your role does not have permission to open it; ask the director to update access in the RBAC matrix."
+                      )}
                     </p>
                   </div>
                 )}
@@ -682,12 +697,15 @@ export default function CashDeskPage() {
                     <div>
                       <h2 className="font-extrabold text-neutral-900">{t("cashDesk.todaysActivity", "Today's cash activity")}</h2>
                       <p className="mt-0.5 text-xs text-neutral-500">
-                        Denomination-backed cash movements from every ledger category
+                        {t(
+                          "cashDesk.todaysActivitySub",
+                          "Denomination-backed cash movements from every ledger category"
+                        )}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-xs font-bold text-neutral-700">
-                        {desk?.entries.length || 0} movements
+                        {desk?.entries.length || 0} {t("cashDesk.movementsWord", "movements")}
                       </span>
                       <Button
                         size="sm"
@@ -696,7 +714,7 @@ export default function CashDeskPage() {
                         onClick={() => void handleExportCashActivityPdf()}
                         disabled={!desk}
                       >
-                        PDF
+                        {t("common.pdf", "PDF")}
                       </Button>
                       <Button
                         size="sm"
@@ -705,7 +723,7 @@ export default function CashDeskPage() {
                         onClick={handleExportCashActivityExcel}
                         disabled={!desk}
                       >
-                        Excel
+                        {t("common.excel", "Excel")}
                       </Button>
                       <Button
                         size="sm"
@@ -714,16 +732,21 @@ export default function CashDeskPage() {
                         onClick={handleExportCashActivityCsv}
                         disabled={!desk}
                       >
-                        CSV
+                        {t("common.csv", "CSV")}
                       </Button>
                     </div>
                   </div>
                   {!desk?.entries.length ? (
                     <div className="px-5 py-10 text-center">
                       <Banknote className="mx-auto h-8 w-8 text-neutral-300" />
-                      <p className="mt-2 text-sm font-bold text-neutral-700">No cash movements yet</p>
+                      <p className="mt-2 text-sm font-bold text-neutral-700">
+                        {t("cashDesk.noMovementsYet", "No cash movements yet")}
+                      </p>
                       <p className="mt-1 text-xs text-neutral-500">
-                        Cash loan, FD, share, and voucher entries will show here once posted.
+                        {t(
+                          "cashDesk.noMovementsSub",
+                          "Cash loan, FD, share, and voucher entries will show here once posted."
+                        )}
                       </p>
                     </div>
                   ) : (
@@ -731,10 +754,10 @@ export default function CashDeskPage() {
                       <table className="w-full min-w-175 text-left text-sm">
                         <thead className="bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500">
                           <tr>
-                            <th className="px-5 py-3 font-bold">Voucher / Details</th>
-                            <th className="px-5 py-3 font-bold">Book</th>
-                            <th className="px-5 py-3 font-bold">Mode</th>
-                            <th className="px-5 py-3 text-right font-bold">Cash Movement</th>
+                            <th className="px-5 py-3 font-bold">{t("cashDesk.colVoucherDetails", "Voucher / Details")}</th>
+                            <th className="px-5 py-3 font-bold">{t("cashDesk.colBook", "Book")}</th>
+                            <th className="px-5 py-3 font-bold">{t("cashDesk.colMode", "Mode")}</th>
+                            <th className="px-5 py-3 text-right font-bold">{t("cashDesk.colCashMovement", "Cash Movement")}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-neutral-100">
@@ -776,31 +799,34 @@ export default function CashDeskPage() {
                   <div className="border-b border-neutral-100 px-5 py-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="font-extrabold text-neutral-900">
-                        Past Days Cash Desk History
+                        {t("cashDesk.pastHistoryTitle", "Past Days Cash Desk History")}
                       </h2>
                       <p className="mt-0.5 text-xs text-neutral-500">
-                        Opening, expected closing, counted closing, and variance records across recent days.
+                        {t(
+                          "cashDesk.pastHistorySub",
+                          "Opening, expected closing, counted closing, and variance records across recent days."
+                        )}
                       </p>
                     </div>
                     <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-bold text-neutral-700">
-                      {desk?.recent_sessions?.length || 0} sessions
+                      {desk?.recent_sessions?.length || 0} {t("cashDesk.sessionsWord", "sessions")}
                     </span>
                   </div>
                   {!desk?.recent_sessions?.length ? (
                     <div className="px-5 py-8 text-center text-xs text-neutral-500">
-                      No past Cash Desk sessions recorded yet.
+                      {t("cashDesk.noPastSessions", "No past Cash Desk sessions recorded yet.")}
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-175 text-left text-sm">
                         <thead className="bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500">
                           <tr>
-                            <th className="px-5 py-3 font-bold">Date</th>
-                            <th className="px-5 py-3 text-right font-bold">Opening Cash</th>
-                            <th className="px-5 py-3 text-right font-bold">Expected Closing</th>
-                            <th className="px-5 py-3 text-right font-bold">Counted Closing</th>
-                            <th className="px-5 py-3 text-right font-bold">Variance</th>
-                            <th className="px-5 py-3 font-bold">Status</th>
+                            <th className="px-5 py-3 font-bold">{t("cashDesk.colDate", "Date")}</th>
+                            <th className="px-5 py-3 text-right font-bold">{t("cashDesk.openingCash", "Opening Cash")}</th>
+                            <th className="px-5 py-3 text-right font-bold">{t("cashDesk.colExpectedClosing", "Expected Closing")}</th>
+                            <th className="px-5 py-3 text-right font-bold">{t("cashDesk.colCountedClosing", "Counted Closing")}</th>
+                            <th className="px-5 py-3 text-right font-bold">{t("cashDesk.colVariance", "Variance")}</th>
+                            <th className="px-5 py-3 font-bold">{t("cashDesk.colStatus", "Status")}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-neutral-100">

@@ -459,14 +459,14 @@ export default function LedgerPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <label className="font-semibold text-neutral-600">From</label>
+            <label className="font-semibold text-neutral-600">{t("ledger.fromLabel", "From")}</label>
             <input
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
               className="h-9 px-3 rounded-lg border border-border bg-neutral-50 text-xs text-neutral-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
             />
-            <label className="font-semibold text-neutral-600">To</label>
+            <label className="font-semibold text-neutral-600">{t("ledger.toLabel", "To")}</label>
             <input
               type="date"
               value={toDate}
@@ -554,8 +554,8 @@ export default function LedgerPage() {
           subtitle={t("ledger.chartSubtitle", "Track overall inflows and payouts over time")}
           weeklyData={trendData.weekly}
           monthlyData={trendData.monthly}
-          primaryLabel="Money In (₹L)"
-          secondaryLabel="Money Out (₹L)"
+          primaryLabel={`${t("ledger.moneyIn", "Money In")} (₹L)`}
+          secondaryLabel={`${t("ledger.moneyOut", "Money Out")} (₹L)`}
           primaryColor="#0B8A3E"
           secondaryColor="#E67E17"
           valuePrefix="₹"
@@ -601,7 +601,7 @@ export default function LedgerPage() {
                     <ArrowDownLeft className="h-4 w-4" />
                   </div>
                   <div>
-                    <p className="text-xs font-extrabold text-neutral-900">Money In</p>
+                    <p className="text-xs font-extrabold text-neutral-900">{t("ledger.moneyIn", "Money In")}</p>
                     <p className="text-[11px] text-neutral-500">Received / Deposit</p>
                   </div>
                 </button>
