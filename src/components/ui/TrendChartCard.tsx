@@ -117,7 +117,7 @@ export function TrendChartCard({
 
       <div className="h-60 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+          <AreaChart data={data} margin={{ top: 10, right: 12, left: 8, bottom: 0 }}>
             <defs>
               <linearGradient id={primaryGradId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor={primaryColor} stopOpacity={0.25} />
@@ -130,9 +130,15 @@ export function TrendChartCard({
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
             <XAxis dataKey="label" tick={{ fontSize: 12, fill: "#475569" }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 12, fill: "#475569" }} axisLine={false} tickLine={false} />
+            <YAxis
+              width={95}
+              tick={{ fontSize: 11, fill: "#475569" }}
+              axisLine={false}
+              tickLine={false}
+              tickFormatter={(v) => `${valuePrefix}${Number(v).toLocaleString("en-IN")}${valueSuffix}`}
+            />
             <Tooltip
-              formatter={(value: unknown) => `${valuePrefix}${String(value ?? "")}${valueSuffix}`}
+              formatter={(value: unknown) => `${valuePrefix}${Number(value ?? 0).toLocaleString("en-IN")}${valueSuffix}`}
               contentStyle={{
                 borderRadius: "12px",
                 border: "1px solid #E2E8F0",

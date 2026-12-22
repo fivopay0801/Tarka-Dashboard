@@ -443,6 +443,7 @@ export default function DashboardPage() {
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#475569" }} axisLine={false} tickLine={false} />
                   <YAxis
+                    width={95}
                     tick={{ fontSize: 11, fill: "#475569" }}
                     axisLine={false}
                     tickLine={false}
