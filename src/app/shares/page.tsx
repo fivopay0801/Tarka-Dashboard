@@ -14,6 +14,7 @@ import {
   Input,
   isPaymentModeValid,
   Modal,
+  PageLoader,
   PAYMENT_MODE_OPTIONS,
   PaymentModeDetailsInput,
   Select,
@@ -56,6 +57,7 @@ export default function SharesPage() {
   const [defaultFaceValue, setDefaultFaceValue] = useState<number>(100);
 
   const [isPurchaseOpen, setIsPurchaseOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [successAnim, setSuccessAnim] = useState<{ title: string; amount: string; subtitle: string } | null>(null);
   const [isPurchasing, setIsPurchasing] = useState(false);
   const [cashDeskRequiredBranch, setCashDeskRequiredBranch] = useState("");
@@ -74,8 +76,12 @@ export default function SharesPage() {
   );
 
   useEffect(() => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     Promise.all([
       tarkaApi.getSharePurchases(),
       tarkaApi.getShareConfig(),
@@ -105,6 +111,9 @@ export default function SharesPage() {
             message: err instanceof Error ? err.message : "Failed to load shares from backend",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -295,6 +304,14 @@ export default function SharesPage() {
       ),
     },
   ];
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Share Purchases..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

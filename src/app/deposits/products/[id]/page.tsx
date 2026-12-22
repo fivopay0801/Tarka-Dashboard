@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Calendar, CheckCircle2, Landmark, Pencil, Percent, Power, ShieldCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Badge, Breadcrumbs, Button, Card, Input, Modal, Select, useToast } from "@/components/ui";
+import { Badge, Breadcrumbs, Button, Card, Input, Modal, PageLoader, Select, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { mapBackendFdProduct, tarkaApi } from "@/services/tarkaApi";
@@ -171,6 +171,14 @@ export default function FdProductDetailPage() {
     }
   };
 
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading FD Product..." />
+      </DashboardLayout>
+    );
+  }
+
   if (!product) {
     return (
       <DashboardLayout>
@@ -183,7 +191,7 @@ export default function FdProductDetailPage() {
             Back to Products
           </Link>
           <Card className="rounded-2xl p-8 text-center text-sm text-neutral-600">
-            {isLoading ? "Loading FD product..." : "FD product not found."}
+            FD product not found.
           </Card>
         </div>
       </DashboardLayout>

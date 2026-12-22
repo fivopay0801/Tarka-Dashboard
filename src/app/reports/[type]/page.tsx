@@ -19,6 +19,7 @@ import {
   Button,
   Card,
   Input,
+  PageLoader,
   Table,
   useToast,
   type TableColumn,
@@ -318,6 +319,14 @@ export default function ReportDetailPage() {
     setFilters(EMPTY_REPORT_FILTERS);
     setSearch("");
   };
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Report..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

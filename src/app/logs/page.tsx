@@ -11,7 +11,7 @@ import {
   Search,
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Badge, Breadcrumbs, Button, Card, Table, type TableColumn } from "@/components/ui";
+import { Badge, Breadcrumbs, Button, Card, PageLoader, Table, type TableColumn } from "@/components/ui";
 import { useLanguage } from "@/context/LanguageContext";
 import { exportToCsv, exportToExcel, exportToPdf, type ExportColumn } from "@/lib/reportExport";
 import { formatINR } from "@/lib/utils";
@@ -385,6 +385,14 @@ export default function LogsPage() {
 
   const totalPages = Math.max(1, result?.pagination.totalPages || 1);
   const totalRows = result?.pagination.total || 0;
+
+  if (isLoading && !result) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Activity Logs..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

@@ -31,7 +31,7 @@ import {
   Users,
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Badge, Card } from "@/components/ui";
+import { Badge, Card, PageLoader } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { formatINR } from "@/lib/utils";
@@ -97,6 +97,7 @@ export default function DashboardPage() {
   const [liveGoldLoans, setLiveGoldLoans] = useState<GoldLoanRecord[]>([]);
   const [overview, setOverview] = useState<BackendAnalyticsOverview | null>(null);
   const [liveChart, setLiveChart] = useState<BackendPortfolioPoint[] | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     if (!isBackendSession) {
@@ -104,27 +105,33 @@ export default function DashboardPage() {
       setLiveGoldLoans([]);
       setOverview(null);
       setLiveChart(null);
+      setIsLoading(false);
       return;
     }
 
     let cancelled = false;
+    setIsLoading(true);
     Promise.allSettled([
       tarkaApi.getAnalyticsOverview(timeframe),
       tarkaApi.getMembers(),
       tarkaApi.getGoldLoans(),
-    ]).then(([overviewRes, membersRes, loansRes]) => {
-      if (cancelled) return;
-      if (overviewRes.status === "fulfilled") {
-        setOverview(overviewRes.value);
-        setLiveChart(overviewRes.value.portfolioChart);
-      }
-      if (membersRes.status === "fulfilled") {
-        setLiveCustomers(membersRes.value.map(mapMemberToCustomer));
-      }
-      if (loansRes.status === "fulfilled") {
-        setLiveGoldLoans(loansRes.value.map(mapBackendGoldLoan));
-      }
-    });
+    ])
+      .then(([overviewRes, membersRes, loansRes]) => {
+        if (cancelled) return;
+        if (overviewRes.status === "fulfilled") {
+          setOverview(overviewRes.value);
+          setLiveChart(overviewRes.value.portfolioChart);
+        }
+        if (membersRes.status === "fulfilled") {
+          setLiveCustomers(membersRes.value.map(mapMemberToCustomer));
+        }
+        if (loansRes.status === "fulfilled") {
+          setLiveGoldLoans(loansRes.value.map(mapBackendGoldLoan));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
 
     return () => {
       cancelled = true;
@@ -276,6 +283,14 @@ export default function DashboardPage() {
       icon: <FileBarChart2 className="h-5 w-5" />,
     },
   ];
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Dashboard..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

@@ -30,6 +30,7 @@ import {
   Input,
   isPaymentModeValid,
   Modal,
+  PageLoader,
   PAYMENT_MODE_OPTIONS,
   PaymentModeDetailsInput,
   Select,
@@ -90,6 +91,7 @@ export default function LedgerPage() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [voucherOpen, setVoucherOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [form, setForm] = useState({
@@ -111,8 +113,12 @@ export default function LedgerPage() {
   );
 
   useEffect(() => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     Promise.all([
       tarkaApi.getLedger(),
       tarkaApi.getAnalyticsTrends("ledger").catch(() => null),
@@ -129,6 +135,9 @@ export default function LedgerPage() {
             message: err instanceof Error ? err.message : "Failed to load ledger entries",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -354,6 +363,14 @@ export default function LedgerPage() {
       icon: <BookOpen className="h-4 w-4" />,
     },
   ];
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Ledger..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

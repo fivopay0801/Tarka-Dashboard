@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Banknote, ClipboardList, Coins, Download, FileSpreadsheet, FileText, Search, UserCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Badge, Breadcrumbs, Button, Card, Input, Table, Tabs, useToast } from "@/components/ui";
+import { Badge, Breadcrumbs, Button, Card, Input, PageLoader, Table, Tabs, useToast } from "@/components/ui";
 import type { TableColumn } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -237,6 +237,14 @@ export default function GoldLoanCollectionsPage() {
       ),
     },
   ];
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Collection Queue..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

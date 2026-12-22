@@ -31,6 +31,7 @@ import {
   Input,
   isPaymentModeValid,
   Modal,
+  PageLoader,
   PAYMENT_MODE_OPTIONS,
   PaymentModeDetailsInput,
   Select,
@@ -89,6 +90,7 @@ export default function LedgerCategoryDetailPage() {
   const [entryTypeFilter, setEntryTypeFilter] = useState<"all" | "Credit" | "Debit">("all");
   const [search, setSearch] = useState("");
   const [voucherOpen, setVoucherOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notePreviewEntry, setNotePreviewEntry] = useState<LedgerEntryRecord | null>(null);
 
@@ -121,8 +123,12 @@ export default function LedgerCategoryDetailPage() {
       // ignore invalid query
     }
 
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     tarkaApi
       .getLedger(tileId !== "all" ? { category: tileId } : undefined)
       .then((res) => {
@@ -135,6 +141,9 @@ export default function LedgerCategoryDetailPage() {
             message: err instanceof Error ? err.message : "Failed to load ledger entries",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -493,6 +502,14 @@ export default function LedgerCategoryDetailPage() {
   const d7Range = getPresetRange("7d");
   const monthRange = getPresetRange("month");
   const hasActiveFilters = Boolean(fromDate || toDate || entryTypeFilter !== "all" || search);
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Ledger Entries..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

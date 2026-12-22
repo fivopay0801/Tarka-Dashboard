@@ -11,6 +11,7 @@ import {
   Card,
   Input,
   Modal,
+  PageLoader,
   Select,
   Table,
   useToast,
@@ -31,6 +32,7 @@ export default function EmployeesPage() {
   const [roleFilter, setRoleFilter] = useState("ALL");
 
   const [editingEmployee, setEditingEmployee] = useState<EmployeeRecord | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [editForm, setEditForm] = useState({
     fullName: "",
@@ -43,8 +45,12 @@ export default function EmployeesPage() {
   });
 
   useEffect(() => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     tarkaApi
       .getEmployees()
       .then((rows) => {
@@ -52,6 +58,9 @@ export default function EmployeesPage() {
       })
       .catch(() => {
         // ignore or keep current list if forbidden for non-permitted role
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -292,6 +301,14 @@ export default function EmployeesPage() {
       icon: <UserCheck className="h-4 w-4" />,
     },
   ];
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Employees..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

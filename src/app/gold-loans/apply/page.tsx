@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Calendar, CheckCircle2, Coins, Info, Plus, Trash2, UploadCloud } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Breadcrumbs, Button, Card, Input, Select, useToast } from "@/components/ui";
+import { Breadcrumbs, Button, Card, Input, PageLoader, Select, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import {
@@ -51,6 +51,7 @@ export default function ApplyGoldLoanPage() {
     updatedAt: "—",
     source: "Tarka Backend Config",
   });
+  const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [ornaments, setOrnaments] = useState<OrnamentDraft[]>([createEmptyOrnament()]);
@@ -64,8 +65,12 @@ export default function ApplyGoldLoanPage() {
   });
 
   useEffect(() => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     Promise.all([tarkaApi.getMembers(), tarkaApi.getGoldLoanConfig()])
       .then(([memberRows, cfg]) => {
         if (cancelled) return;
@@ -101,6 +106,9 @@ export default function ApplyGoldLoanPage() {
             message: err instanceof Error ? err.message : "Failed to load gold loan configuration",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -247,6 +255,14 @@ export default function ApplyGoldLoanPage() {
     addToast({ type: "success", message: "Gold Loan application UI submitted" });
     router.push("/gold-loans");
   };
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Gold Loan Application..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { BookOpen, ChevronRight, Coins, Download, FileText, Landmark, PieChart, Users } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Breadcrumbs, useToast } from "@/components/ui";
+import { Breadcrumbs, PageLoader, useToast } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { REPORT_TILES, type ReportTileMeta, type ReportTypeId } from "@/lib/reportsMeta";
@@ -23,13 +23,16 @@ export default function ReportsPage() {
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [tiles, setTiles] = useState<ReportTileMeta[]>(REPORT_TILES);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     if (!isBackendSession) {
       setTiles(REPORT_TILES);
+      setIsLoading(false);
       return;
     }
     let cancelled = false;
+    setIsLoading(true);
     tarkaApi
       .getReportsSummary()
       .then((liveTiles) => {
@@ -44,6 +47,9 @@ export default function ReportsPage() {
             message: err instanceof Error ? err.message : "Failed to load reports summary",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -51,6 +57,14 @@ export default function ReportsPage() {
   }, [isBackendSession, addToast]);
 
   const totalRecords = tiles.reduce((sum, tile) => sum + tile.recordCount, 0);
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Reports & Exports..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

@@ -28,6 +28,7 @@ import {
   FdCertificateModal,
   formatDenominationParts,
   formatPaymentDetailsSummary,
+  PageLoader,
   Input,
   isPaymentModeValid,
   Modal,
@@ -115,6 +116,7 @@ export default function DepositsPage() {
   const [isReconcileOpen, setIsReconcileOpen] = useState(false);
   const [isReconciling, setIsReconciling] = useState(false);
   const [reconciliationHistory, setReconciliationHistory] = useState<FdReconciliationRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [reconcileReason, setReconcileReason] = useState("");
   const [reconcileDraft, setReconcileDraft] = useState({
     principalAmount: "",
@@ -130,9 +132,11 @@ export default function DepositsPage() {
     if (!isBackendSession) {
       setDeposits([]);
       setTrendData({ weekly: [], monthly: [] });
+      setIsLoading(false);
       return;
     }
     let cancelled = false;
+    setIsLoading(true);
     Promise.all([
       tarkaApi.getFixedDeposits(),
       tarkaApi.getAnalyticsTrends("deposits").catch(() => null),
@@ -149,6 +153,9 @@ export default function DepositsPage() {
             message: err instanceof Error ? err.message : "Failed to load fixed deposits",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -416,6 +423,14 @@ export default function DepositsPage() {
       icon: <Users className="h-4 w-4" />,
     },
   ];
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Fixed Deposits..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

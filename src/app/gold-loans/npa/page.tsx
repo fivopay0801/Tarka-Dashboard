@@ -22,6 +22,7 @@ import {
   Button,
   Card,
   Modal,
+  PageLoader,
   Table,
   useToast,
   type TableColumn,
@@ -293,6 +294,14 @@ export default function NpaGoldLoansPage() {
       ),
     },
   ];
+
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading NPA & Overdue Loans..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

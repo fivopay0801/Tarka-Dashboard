@@ -25,6 +25,7 @@ import {
   Card,
   Input,
   Modal,
+  PageLoader,
   Select,
   Table,
   useToast,
@@ -153,6 +154,7 @@ export default function CustomerNotificationsPage() {
 
   const [fdProducts, setFdProducts] = useState<FdProductRecord[]>([]);
   const [members, setMembers] = useState<CustomerRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [memberSearch, setMemberSearch] = useState("");
   const [goldRates, setGoldRates] = useState({
@@ -174,8 +176,12 @@ export default function CustomerNotificationsPage() {
   });
 
   useEffect(() => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     Promise.all([
       tarkaApi.getNotifications(),
       tarkaApi.getFdProducts().catch(() => null),
@@ -208,6 +214,9 @@ export default function CustomerNotificationsPage() {
             message: err instanceof Error ? err.message : "Failed to load notifications",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -572,6 +581,14 @@ export default function CustomerNotificationsPage() {
       icon: <Archive className="h-4 w-4" />,
     },
   ];
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Customer Updates..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

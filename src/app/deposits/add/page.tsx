@@ -15,6 +15,7 @@ import {
   createEmptyPaymentDetails,
   Input,
   isPaymentModeValid,
+  PageLoader,
   PaymentModeDetailsInput,
   Select,
   useToast,
@@ -247,6 +248,14 @@ export default function AddDepositPage() {
           { label: "At Maturity (Cumulative)", value: "maturity" },
           { label: "Monthly Interest", value: "monthly" },
         ];
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Deposit Form..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

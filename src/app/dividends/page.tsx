@@ -18,6 +18,7 @@ import {
   Breadcrumbs,
   Button,
   Input,
+  PageLoader,
   Select,
   Table,
   useToast,
@@ -55,6 +56,7 @@ export default function DividendsPage() {
   const [selectedView, setSelectedView] = useState<string>("live");
   const [activeDeclaration, setActiveDeclaration] = useState<DividendDeclaration | null>(null);
   const [livePreview, setLivePreview] = useState<DividendPreviewResponse | null>(null);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -66,7 +68,10 @@ export default function DividendsPage() {
   const [searchQuery, setSearchQuery] = useState("");
 
   const loadDeclarations = useCallback(async () => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsInitialLoading(false);
+      return;
+    }
     try {
       const list = await tarkaApi.getDividends();
       setDeclarations(list);
@@ -75,6 +80,8 @@ export default function DividendsPage() {
         type: "error",
         message: err instanceof Error ? err.message : "Failed to load saved dividend reports",
       });
+    } finally {
+      setIsInitialLoading(false);
     }
   }, [isBackendSession, addToast]);
 
@@ -328,6 +335,14 @@ export default function DividendsPage() {
       label: `${d.declaration_code} — ${d.title} (${formatINR(d.total_profit_pool)})`,
     })),
   ];
+
+  if (isInitialLoading || (isLoading && !livePreview && !activeDeclaration)) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Dividends..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

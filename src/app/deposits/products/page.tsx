@@ -12,6 +12,7 @@ import {
   Card,
   Input,
   Modal,
+  PageLoader,
   Select,
   Table,
   useToast,
@@ -31,6 +32,7 @@ export default function FdProductsPage() {
   const [products, setProducts] = useState<FdProductRecord[]>([]);
   const [search, setSearch] = useState("");
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [form, setForm] = useState({
@@ -45,8 +47,12 @@ export default function FdProductsPage() {
   });
 
   useEffect(() => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     tarkaApi
       .getFdProducts()
       .then((rows) => {
@@ -59,6 +65,9 @@ export default function FdProductsPage() {
             message: err instanceof Error ? err.message : "Failed to load FD products",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -247,6 +256,14 @@ export default function FdProductsPage() {
   ];
 
   const previewPenalty = Math.max(0, Math.round((100 - (Number(form.prematurePayoutPercent) || 0)) * 100) / 100);
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading FD Products..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

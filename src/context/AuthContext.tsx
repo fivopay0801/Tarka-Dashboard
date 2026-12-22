@@ -147,19 +147,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const savedUserRaw = localStorage.getItem(AUTH_USER_KEY);
           const savedUser = savedUserRaw ? (JSON.parse(savedUserRaw) as AuthUser) : null;
           if (savedUser?.role === "admin") {
-            const director = await tarkaApi.getDirectorProfile();
+            const [director] = await Promise.all([
+              tarkaApi.getDirectorProfile(),
+              fetchAndApplyBackendRbac().catch(() => {}),
+            ]);
             const mapped = mapDirectorToAuthUser(director);
             localStorage.setItem(AUTH_USER_KEY, JSON.stringify(mapped));
-            await fetchAndApplyBackendRbac().catch(() => {});
             setUser(mapped);
             setIsBackendSession(true);
             setIsLoading(false);
             return;
           }
-          const employee = await tarkaApi.getEmployeeProfile();
+          const [employee] = await Promise.all([
+            tarkaApi.getEmployeeProfile(),
+            fetchAndApplyBackendRbac().catch(() => {}),
+          ]);
           const mapped = mapEmployeeToAuthUser(employee);
           localStorage.setItem(AUTH_USER_KEY, JSON.stringify(mapped));
-          await fetchAndApplyBackendRbac().catch(() => {});
           setUser(mapped);
           setIsBackendSession(true);
           setIsLoading(false);

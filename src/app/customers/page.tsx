@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Clock, Eye, Search, UserCheck, UserPlus, Users } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { Badge, Breadcrumbs, Button, Card, Input, Select, Table, TrendChartCard, useToast, type TableColumn } from "@/components/ui";
+import { Badge, Breadcrumbs, Button, Card, Input, PageLoader, Select, Table, TrendChartCard, useToast, type TableColumn } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { mapMemberToCustomer, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
@@ -24,14 +24,17 @@ export default function CustomersPage() {
   });
   const [search, setSearch] = useState("");
   const [kycFilter, setKycFilter] = useState("ALL");
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     if (!isBackendSession) {
       setCustomers([]);
       setTrendData({ weekly: [], monthly: [] });
+      setIsLoading(false);
       return;
     }
     let cancelled = false;
+    setIsLoading(true);
     Promise.all([
       tarkaApi.getMembers(),
       tarkaApi.getAnalyticsTrends("customers").catch(() => null),
@@ -48,6 +51,9 @@ export default function CustomersPage() {
             message: err instanceof Error ? err.message : "Failed to load members from backend",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -178,6 +184,14 @@ export default function CustomersPage() {
       icon: <Clock className="h-4 w-4" />,
     },
   ];
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Customers & KYC..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

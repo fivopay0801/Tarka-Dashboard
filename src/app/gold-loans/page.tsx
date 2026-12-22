@@ -12,6 +12,7 @@ import {
   Card,
   Input,
   Modal,
+  PageLoader,
   Table,
   TrendChartCard,
   useToast,
@@ -23,15 +24,21 @@ import { mapBackendEmployee, mapBackendGoldLoan, tarkaApi, type BackendTrendPoin
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type { EmployeeRecord, GoldLoanRecord } from "@/types";
 
-const getDisbursementFY = (disbursedAt?: string | null): string => {
+const getDisbursementFY = (disbursedAt?: string | null, loanNo?: string | null): string => {
+  const ln = String(loanNo || "").toUpperCase();
+  const prefixMatch = ln.match(/^GL(\d{2})(\d{2})-/);
+  if (prefixMatch) {
+    return `MGF ${prefixMatch[1]}-${prefixMatch[2]}`;
+  }
   if (!disbursedAt) return "Pending";
   const d = new Date(disbursedAt);
   if (Number.isNaN(d.getTime())) return "Pending";
   const year = d.getFullYear();
   const month = d.getMonth(); // 0 = Jan, 3 = Apr
   const startYear = month >= 3 ? year : year - 1;
+  const startShort = String(startYear % 100).padStart(2, "0");
   const endShort = String((startYear + 1) % 100).padStart(2, "0");
-  return `FY ${startYear}-${endShort}`;
+  return `MGF ${startShort}-${endShort}`;
 };
 
 export default function GoldLoansPage() {
@@ -51,6 +58,7 @@ export default function GoldLoansPage() {
   const [assignTarget, setAssignTarget] = useState<GoldLoanRecord | null>(null);
   const [assignCashierId, setAssignCashierId] = useState<string>("");
   const [assignNote, setAssignNote] = useState<string>("");
+  const [isLoading, setIsLoading] = useState(true);
   const [isAssigning, setIsAssigning] = useState(false);
   const [rates, setRates] = useState({
     rate22KPerGram: 0,
@@ -74,8 +82,12 @@ export default function GoldLoansPage() {
   });
 
   useEffect(() => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     Promise.all([
       tarkaApi.getGoldLoans(),
       tarkaApi.getGoldLoanConfig(),
@@ -112,6 +124,9 @@ export default function GoldLoansPage() {
             message: err instanceof Error ? err.message : "Failed to load gold loans from backend",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -187,19 +202,24 @@ export default function GoldLoansPage() {
   };
 
   const fyCounts = loans.reduce<Record<string, number>>((acc, loan) => {
-    const fy = getDisbursementFY(loan.disbursedAt);
+    const fy = getDisbursementFY(loan.disbursedAt, loan.loanNo);
     acc[fy] = (acc[fy] || 0) + 1;
     return acc;
   }, {});
-  const availableFYs = Object.keys(fyCounts).sort();
+  const defaultMGFs = ["MGF 24-25", "MGF 25-26", "MGF 26-27"];
+  const availableFYs = Array.from(new Set([...defaultMGFs, ...Object.keys(fyCounts)])).sort();
 
-  const filtered = loans.filter((loan) => {
+  const fyScopedLoans =
+    selectedFY === "ALL"
+      ? loans
+      : loans.filter((loan) => getDisbursementFY(loan.disbursedAt, loan.loanNo) === selectedFY);
+
+  const filtered = fyScopedLoans.filter((loan) => {
     const matchesSearch =
       loan.loanNo.toLowerCase().includes(search.toLowerCase()) ||
       (loan.fileNo || "").toLowerCase().includes(search.toLowerCase()) ||
       loan.memberName.toLowerCase().includes(search.toLowerCase()) ||
       loan.memberId.toLowerCase().includes(search.toLowerCase());
-    const matchesFY = selectedFY === "ALL" || getDisbursementFY(loan.disbursedAt) === selectedFY;
     const matchesAssignment =
       assignmentFilter === "ALL"
         ? true
@@ -208,7 +228,7 @@ export default function GoldLoansPage() {
           : assignmentFilter === "ASSIGNED"
             ? Boolean(loan.assignedCashierId)
             : Boolean(loan.isOverdue || loan.status === "Overdue");
-    return matchesSearch && matchesFY && matchesAssignment;
+    return matchesSearch && matchesAssignment;
   });
 
   const columns: TableColumn<GoldLoanRecord>[] = [
@@ -269,9 +289,9 @@ export default function GoldLoansPage() {
     },
     {
       key: "disbursedAt",
-      header: t("goldLoans.colDisbursedYear", "Disbursed / Year"),
-      render: (v) => {
-        const fy = getDisbursementFY(v ? String(v) : null);
+      header: t("goldLoans.colDisbursedYear", "Disbursed / MGF"),
+      render: (v, row) => {
+        const fy = getDisbursementFY(v ? String(v) : null, row.loanNo);
         return (
           <div>
             <p className="text-xs font-semibold text-neutral-800">
@@ -365,9 +385,9 @@ export default function GoldLoansPage() {
     },
   ];
 
-  const activeLoansList = loans.filter((l) => l.status === "Active");
+  const activeLoansList = fyScopedLoans.filter((l) => l.status === "Active");
   const totalBookValue = activeLoansList.reduce((sum, l) => sum + l.outstandingPrincipal, 0);
-  const overdueLoans = loans.filter((loan) => loan.isOverdue);
+  const overdueLoans = fyScopedLoans.filter((loan) => loan.isOverdue);
   const overdueInterestTotal = overdueLoans.reduce(
     (sum, loan) => sum + Math.max(0, loan.monthlyInterestDue),
     0
@@ -399,6 +419,14 @@ export default function GoldLoansPage() {
       icon: <AlertTriangle className="h-4 w-4" />,
     },
   ];
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Gold Loans..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
@@ -533,38 +561,36 @@ export default function GoldLoansPage() {
               </button>
             ))}
           </div>
-          {availableFYs.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-xs font-bold text-neutral-500">
-                {t("goldLoans.disbursementYear", "Disbursement Year:")}
-              </span>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="text-xs font-bold text-neutral-500">
+              MGF Series / Year:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedFY("ALL")}
+              className={`px-3 py-1 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                selectedFY === "ALL"
+                  ? "bg-primary-600 text-white"
+                  : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+              }`}
+            >
+              All ({loans.length})
+            </button>
+            {availableFYs.map((fy) => (
               <button
+                key={fy}
                 type="button"
-                onClick={() => setSelectedFY("ALL")}
-                className={`px-3 py-1 rounded-full text-xs font-bold transition-colors ${
-                  selectedFY === "ALL"
+                onClick={() => setSelectedFY(fy)}
+                className={`px-3 py-1 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                  selectedFY === fy
                     ? "bg-primary-600 text-white"
-                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
+                    : "bg-blue-50 text-blue-700 hover:bg-blue-100"
                 }`}
               >
-                {t("goldLoans.allYears", "All")} ({loans.length})
+                {fy} ({fyCounts[fy] || 0})
               </button>
-              {availableFYs.map((fy) => (
-                <button
-                  key={fy}
-                  type="button"
-                  onClick={() => setSelectedFY(fy)}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition-colors ${
-                    selectedFY === fy
-                      ? "bg-primary-600 text-white"
-                      : "bg-blue-50 text-blue-700 hover:bg-blue-100"
-                  }`}
-                >
-                  {fy} ({fyCounts[fy]})
-                </button>
-              ))}
-            </div>
-          )}
+            ))}
+          </div>
         </Card>
 
         <Table data={filtered} columns={columns} onRowClick={(row) => router.push(`/gold-loans/${row.id}`)} />

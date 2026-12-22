@@ -22,6 +22,7 @@ import {
   createEmptyPaymentDetails,
   Input,
   Modal,
+  PageLoader,
   Select,
   Table,
   Tabs,
@@ -67,6 +68,7 @@ export default function LoanDisbursementPage() {
   const [search, setSearch] = useState("");
   const [selectedLoan, setSelectedLoan] = useState<LoanDisbursementRecord | null>(null);
   const [receiptLoan, setReceiptLoan] = useState<LoanDisbursementRecord | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
   const [recordForm, setRecordForm] = useState({
@@ -120,8 +122,12 @@ export default function LoanDisbursementPage() {
     feeCashDenominations.total === feeAmountNum;
 
   useEffect(() => {
-    if (!isBackendSession) return;
+    if (!isBackendSession) {
+      setIsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setIsLoading(true);
     tarkaApi
       .getDisbursements()
       .then((rows) => {
@@ -134,6 +140,9 @@ export default function LoanDisbursementPage() {
             message: err instanceof Error ? err.message : "Failed to load disbursements",
           });
         }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -567,6 +576,14 @@ export default function LoanDisbursementPage() {
     if (format === "csv") exportToCsv(filename, columns, rows);
     addToast({ type: "success", message: `Exported ${title} as ${format.toUpperCase()}` });
   };
+
+  if (isLoading) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Loan Disbursements..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

@@ -28,6 +28,7 @@ import {
   Button,
   Card,
   FdCertificateModal,
+  PageLoader,
   Input,
   Modal,
   ShareCertificateModal,
@@ -448,6 +449,14 @@ export default function CustomerDetailPage() {
 
   const totalSharesValue = memberShares.reduce((sum, s) => sum + s.totalAmount, 0);
 
+  if (isLoadingMember) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Member Profile..." />
+      </DashboardLayout>
+    );
+  }
+
   if (!customer) {
     return (
       <DashboardLayout>
@@ -460,7 +469,7 @@ export default function CustomerDetailPage() {
             Back to Members
           </Link>
           <Card className="rounded-2xl p-8 text-center text-sm text-neutral-600">
-            {isLoadingMember ? "Loading member profile..." : "Member record not found."}
+            Member record not found.
           </Card>
         </div>
       </DashboardLayout>

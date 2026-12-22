@@ -18,6 +18,7 @@ import {
   Input,
   isPaymentModeValid,
   Modal,
+  PageLoader,
   PAYMENT_MODE_OPTIONS,
   PaymentModeDetailsInput,
   Select,
@@ -699,6 +700,14 @@ export default function GoldLoanDetailPage() {
       return timeDiff !== 0 ? timeDiff : Number(b.id || 0) - Number(a.id || 0);
     })[0] || null;
 
+  if (isLoadingLoan) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Gold Loan Details..." />
+      </DashboardLayout>
+    );
+  }
+
   if (!loan) {
     return (
       <DashboardLayout>
@@ -711,7 +720,7 @@ export default function GoldLoanDetailPage() {
             Back to Gold Loans
           </Link>
           <Card className="rounded-2xl p-8 text-center text-sm text-neutral-600">
-            {isLoadingLoan ? "Loading gold loan details..." : "Gold loan record not found."}
+            Gold loan record not found.
           </Card>
         </div>
       </DashboardLayout>

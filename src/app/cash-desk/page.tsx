@@ -23,6 +23,7 @@ import {
   CashDenominationInput,
   createEmptyDenominations,
   Input,
+  PageLoader,
   useToast,
 } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
@@ -341,6 +342,14 @@ export default function CashDeskPage() {
       setSaving(false);
     }
   };
+
+  if (loading && !desk) {
+    return (
+      <DashboardLayout>
+        <PageLoader variant="page" label="Loading Cash Desk..." />
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
