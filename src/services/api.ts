@@ -1,7 +1,6 @@
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "") || "https://tarka.manalix.com/api/v1";
 
-  
 export const AUTH_TOKEN_KEY = "tarka_auth_token";
 export const AUTH_USER_KEY = "tarka_auth_user";
 export const UNAUTHORIZED_EVENT = "tarka:unauthorized";
