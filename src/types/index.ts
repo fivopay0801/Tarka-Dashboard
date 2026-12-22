@@ -498,3 +498,56 @@ export interface GoldLoanTopUpRecord {
   disbursed_at?: string | null;
   created_at: string;
 }
+
+export interface GoldLoanPaymentSnapshot {
+  id?: number;
+  receipt_id?: string;
+  total_paid: number;
+  interest_paid: number;
+  principal_paid: number;
+  interest_waived_amount?: number;
+  remaining_principal?: number;
+  payment_mode: string;
+  paid_by?: string | null;
+  payment_reference?: string | null;
+  payment_details?: PaymentDetailsPayload | null;
+  cash_denominations?: CashDenominationsPayload | null;
+  created_at?: string;
+}
+
+export interface GoldLoanPaymentChangeRequest {
+  id: number;
+  gold_loan_id: number;
+  gold_loan_payment_id: number | null;
+  member_id: number;
+  receipt_id: string;
+  request_type: "edit" | "delete";
+  status: "pending" | "approved" | "rejected";
+  reason: string;
+  before_values: GoldLoanPaymentSnapshot;
+  proposed_values?: GoldLoanPaymentSnapshot | null;
+  requested_by_id: number;
+  requested_by_role: string;
+  requested_by_name?: string | null;
+  reviewed_by_id?: number | null;
+  reviewed_by_role?: string | null;
+  reviewed_by_name?: string | null;
+  reviewed_at?: string | null;
+  review_note?: string | null;
+  branch?: string | null;
+  created_at: string;
+  updated_at: string;
+  loan?: {
+    id: number;
+    loan_number: string;
+    file_no?: string | null;
+    outstanding_amount: number;
+    status: string;
+  } | null;
+  member?: {
+    id: number;
+    member_id: string;
+    full_name: string;
+    mobile: string;
+  } | null;
+}

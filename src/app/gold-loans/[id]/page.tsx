@@ -3,8 +3,9 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Download, FileText, Image as ImageIcon, Pencil, Percent, Plus, Send, ShieldCheck, UploadCloud, Wallet, XCircle } from "lucide-react";
+import { ArrowLeft, Banknote, Calendar, CheckCircle2, Coins, Download, FileText, Image as ImageIcon, Pencil, Percent, Plus, Send, ShieldCheck, Trash2, UploadCloud, Wallet, XCircle } from "lucide-react";
 import SendLoanNoticeModal, { type NoticeTargetLoan } from "@/components/loans/SendLoanNoticeModal";
+import { EmiPaymentRequestsPanel } from "@/components/loans/EmiPaymentRequestsPanel";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { TransactionSuccessAnimation } from "@/components/ui/TransactionSuccessAnimation";
 import {
@@ -34,6 +35,7 @@ import { exportToPdf } from "@/lib/reportExport";
 import { exportGoldLoanReceiptPdf, exportGoldLoanReconciliationPdf } from "@/lib/reportExport";
 import type {
   CashDenominationsPayload,
+  GoldLoanPaymentChangeRequest,
   GoldLoanRecord,
   GoldLoanTopUpRecord,
   GoldLoanTopUpSummary,
@@ -163,6 +165,20 @@ export default function GoldLoanDetailPage() {
   const [topupSummary, setTopupSummary] = useState<GoldLoanTopUpSummary | null>(null);
   const [topups, setTopups] = useState<GoldLoanTopUpRecord[]>([]);
   const [isTopupModalOpen, setIsTopupModalOpen] = useState(false);
+  const [paymentRequests, setPaymentRequests] = useState<GoldLoanPaymentChangeRequest[]>([]);
+  const [emiRequestTarget, setEmiRequestTarget] = useState<{
+    payment: BackendGoldLoanPayment;
+    type: "edit" | "delete";
+  } | null>(null);
+  const [emiRequestForm, setEmiRequestForm] = useState({
+    interestPaid: "",
+    principalPaid: "",
+    paymentMode: "Cash",
+    paidBy: "",
+    paymentReference: "",
+    reason: "",
+  });
+  const [isSubmittingEmiRequest, setIsSubmittingEmiRequest] = useState(false);
   const [topupAmountInput, setTopupAmountInput] = useState("");
   const [isSubmittingTopup, setIsSubmittingTopup] = useState(false);
   const [reviewingTopupId, setReviewingTopupId] = useState<number | null>(null);
@@ -256,14 +272,103 @@ export default function GoldLoanDetailPage() {
   useEffect(() => {
     if (!isBackendSession || !rawLoan) {
       setReconciliationHistory([]);
+      setPaymentRequests([]);
       return;
     }
     let cancelled = false;
-    tarkaApi.getGoldLoanReconciliations(rawLoan.id)
-      .then((rows) => { if (!cancelled) setReconciliationHistory(rows); })
-      .catch(() => { if (!cancelled) setReconciliationHistory([]); });
+    Promise.all([
+      tarkaApi.getGoldLoanReconciliations(rawLoan.id).catch(() => []),
+      tarkaApi.getGoldLoanPaymentRequests({ gold_loan_id: rawLoan.id }).catch(() => []),
+    ]).then(([reconRows, reqRows]) => {
+      if (cancelled) return;
+      setReconciliationHistory(reconRows);
+      setPaymentRequests(reqRows);
+    });
     return () => { cancelled = true; };
   }, [isBackendSession, rawLoan?.id]);
+
+  const refreshLoanAndRequests = async () => {
+    if (!isBackendSession) return;
+    try {
+      const [gl, cfg] = await Promise.all([
+        tarkaApi.getGoldLoanById(params.id),
+        tarkaApi.getGoldLoanConfig().catch(() => null),
+      ]);
+      const minPrincipal = Number(cfg?.min_principal_payment || 500);
+      const mapped = { ...mapBackendGoldLoan(gl), minPrincipalRule: minPrincipal };
+      setRawLoan(gl);
+      setLoan(mapped);
+      setOutstandingPrincipal(mapped.outstandingPrincipal);
+      setSchedule(buildBackendSchedule(gl, mapped));
+      const [reconRows, reqRows] = await Promise.all([
+        tarkaApi.getGoldLoanReconciliations(gl.id).catch(() => []),
+        tarkaApi.getGoldLoanPaymentRequests({ gold_loan_id: gl.id }).catch(() => []),
+      ]);
+      setReconciliationHistory(reconRows);
+      setPaymentRequests(reqRows);
+    } catch {
+      // ignore refresh error
+    }
+  };
+
+  const openEmiRequestModal = (payment: BackendGoldLoanPayment, type: "edit" | "delete") => {
+    setEmiRequestTarget({ payment, type });
+    setEmiRequestForm({
+      interestPaid: String(Math.round(Number(payment.interest_paid || 0))),
+      principalPaid: String(Math.round(Number(payment.principal_paid || 0))),
+      paymentMode: payment.payment_mode || "Cash",
+      paidBy: payment.paid_by || "",
+      paymentReference: payment.payment_reference || "",
+      reason: "",
+    });
+  };
+
+  const handleSubmitEmiRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emiRequestTarget || !rawLoan || isSubmittingEmiRequest) return;
+    const trimmedReason = emiRequestForm.reason.trim();
+    if (trimmedReason.length < 5) {
+      addToast({ type: "error", message: "Please enter a clear reason (minimum 5 characters)" });
+      return;
+    }
+
+    setIsSubmittingEmiRequest(true);
+    try {
+      const payload =
+        emiRequestTarget.type === "delete"
+          ? { request_type: "delete" as const, reason: trimmedReason }
+          : {
+              request_type: "edit" as const,
+              reason: trimmedReason,
+              proposed_values: {
+                interest_paid: Math.max(0, Math.round(Number(emiRequestForm.interestPaid) || 0)),
+                principal_paid: Math.max(0, Math.round(Number(emiRequestForm.principalPaid) || 0)),
+                payment_mode: emiRequestForm.paymentMode,
+                paid_by: emiRequestForm.paidBy.trim() || null,
+                payment_reference: emiRequestForm.paymentReference.trim() || null,
+              },
+            };
+
+      const created = await tarkaApi.createGoldLoanPaymentRequest(
+        rawLoan.id,
+        emiRequestTarget.payment.id,
+        payload
+      );
+      setPaymentRequests((prev) => [created, ...prev]);
+      setEmiRequestTarget(null);
+      addToast({
+        type: "success",
+        message: `EMI ${created.request_type} request sent to Director for approval`,
+      });
+    } catch (err) {
+      addToast({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to submit EMI request",
+      });
+    } finally {
+      setIsSubmittingEmiRequest(false);
+    }
+  };
 
   const handleReviewLoan = async (status: "active" | "rejected") => {
     if (!isBackendSession || isReviewing) return;
@@ -1413,21 +1518,63 @@ export default function GoldLoanDetailPage() {
                 {
                   key: "action",
                   header: "Action",
-                  render: (_, row) => (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      loading={downloadingReceiptId === row.receipt_id}
-                      onClick={() => handleDownloadReceipt(row)}
-                      icon={<Download className="h-3.5 w-3.5" />}
-                    >
-                      Download Receipt
-                    </Button>
-                  ),
+                  render: (_, row) => {
+                    const hasPendingReq = paymentRequests.some(
+                      (r) => r.gold_loan_payment_id === row.id && r.status === "pending"
+                    );
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={downloadingReceiptId === row.receipt_id}
+                          onClick={() => handleDownloadReceipt(row)}
+                          icon={<Download className="h-3.5 w-3.5" />}
+                        >
+                          Receipt
+                        </Button>
+                        {isBackendSession && (
+                          hasPendingReq ? (
+                            <Badge variant="warning">Pending Approval</Badge>
+                          ) : (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                title="Request Edit (Requires Director Approval)"
+                                onClick={() => openEmiRequestModal(row, "edit")}
+                                icon={<Pencil className="h-3.5 w-3.5 text-primary-700" />}
+                              >
+                                Edit Req
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                title="Request Delete (Requires Director Approval)"
+                                onClick={() => openEmiRequestModal(row, "delete")}
+                                icon={<Trash2 className="h-3.5 w-3.5 text-rose-600" />}
+                              >
+                                Del Req
+                              </Button>
+                            </>
+                          )
+                        )}
+                      </div>
+                    );
+                  },
                 },
               ]}
             />
           </Card>
+
+          {isBackendSession && paymentRequests.length > 0 && (
+            <EmiPaymentRequestsPanel
+              requests={paymentRequests}
+              isDirector={user?.role === "admin"}
+              onReviewed={refreshLoanAndRequests}
+              title="EMI Edit / Delete Requests for This Loan"
+            />
+          )}
         </div>
 
         {/* Loan Top-Up Facility */}
@@ -2382,6 +2529,135 @@ export default function GoldLoanDetailPage() {
             </form>
           )}
         </Modal>
+        <Modal
+          isOpen={Boolean(emiRequestTarget)}
+          onClose={() => {
+            if (!isSubmittingEmiRequest) setEmiRequestTarget(null);
+          }}
+          title={
+            emiRequestTarget?.type === "edit"
+              ? "Request EMI Entry Edit"
+              : "Request EMI Entry Deletion"
+          }
+          subtitle={
+            emiRequestTarget
+              ? `Receipt ${emiRequestTarget.payment.receipt_id} • Sent to Director for approval`
+              : undefined
+          }
+        >
+          {emiRequestTarget && (
+            <form onSubmit={handleSubmitEmiRequest} className="space-y-4">
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-xs space-y-1">
+                <p className="font-bold text-neutral-800">Current Recorded Entry</p>
+                <p className="text-neutral-600">
+                  Total: {formatINR(Number(emiRequestTarget.payment.total_paid))} • Interest:{" "}
+                  {formatINR(Number(emiRequestTarget.payment.interest_paid))} • Principal:{" "}
+                  {formatINR(Number(emiRequestTarget.payment.principal_paid))} • Mode:{" "}
+                  {emiRequestTarget.payment.payment_mode}
+                </p>
+              </div>
+
+              {emiRequestTarget.type === "edit" && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Input
+                      label="Corrected Interest Paid (₹)"
+                      type="number"
+                      min="0"
+                      value={emiRequestForm.interestPaid}
+                      onChange={(e) =>
+                        setEmiRequestForm((prev) => ({ ...prev, interestPaid: e.target.value }))
+                      }
+                      required
+                    />
+                    <Input
+                      label="Corrected Principal Paid (₹)"
+                      type="number"
+                      min="0"
+                      value={emiRequestForm.principalPaid}
+                      onChange={(e) =>
+                        setEmiRequestForm((prev) => ({ ...prev, principalPaid: e.target.value }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-900 flex items-center justify-between">
+                    <span>Corrected Total Collected:</span>
+                    <span>
+                      {formatINR(
+                        Math.max(0, Math.round(Number(emiRequestForm.interestPaid) || 0)) +
+                          Math.max(0, Math.round(Number(emiRequestForm.principalPaid) || 0))
+                      )}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Select
+                      label="Corrected Payment Mode"
+                      value={emiRequestForm.paymentMode}
+                      onChange={(e) =>
+                        setEmiRequestForm((prev) => ({ ...prev, paymentMode: e.target.value }))
+                      }
+                      options={[
+                        { label: "Cash", value: "Cash" },
+                        { label: "UPI / QR Pay", value: "UPI / QR Pay" },
+                        { label: "Bank Transfer", value: "Bank Transfer" },
+                        { label: "Cheque", value: "Cheque" },
+                      ]}
+                    />
+                    <Input
+                      label="Paid By (Optional)"
+                      value={emiRequestForm.paidBy}
+                      onChange={(e) =>
+                        setEmiRequestForm((prev) => ({ ...prev, paidBy: e.target.value }))
+                      }
+                    />
+                  </div>
+                  {emiRequestForm.paymentMode !== "Cash" && (
+                    <Input
+                      label="UTR / Reference No. (Optional)"
+                      value={emiRequestForm.paymentReference}
+                      onChange={(e) =>
+                        setEmiRequestForm((prev) => ({
+                          ...prev,
+                          paymentReference: e.target.value,
+                        }))
+                      }
+                    />
+                  )}
+                </div>
+              )}
+
+              <Input
+                label="Reason for Change Request"
+                placeholder="e.g., Entered wrong principal/interest split by mistake during collection"
+                value={emiRequestForm.reason}
+                onChange={(e) =>
+                  setEmiRequestForm((prev) => ({ ...prev, reason: e.target.value }))
+                }
+                required
+              />
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isSubmittingEmiRequest}
+                  onClick={() => setEmiRequestTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant={emiRequestTarget.type === "delete" ? "danger" : "primary"}
+                  loading={isSubmittingEmiRequest}
+                >
+                  Submit Request to Director
+                </Button>
+              </div>
+            </form>
+          )}
+        </Modal>
+
         <TransactionSuccessAnimation
           isOpen={Boolean(successAnim)}
           title={successAnim?.title || ""}

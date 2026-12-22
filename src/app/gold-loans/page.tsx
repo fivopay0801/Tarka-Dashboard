@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Coins, Eye, Pencil, Plus, RefreshCw, Search, ShieldAlert, UserCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import { EmiPaymentRequestsPanel } from "@/components/loans/EmiPaymentRequestsPanel";
 import {
   Badge,
   Breadcrumbs,
@@ -22,7 +23,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { mapBackendEmployee, mapBackendGoldLoan, tarkaApi, type BackendTrendPoint } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
-import type { EmployeeRecord, GoldLoanRecord } from "@/types";
+import type { EmployeeRecord, GoldLoanPaymentChangeRequest, GoldLoanRecord } from "@/types";
 
 const getDisbursementFY = (disbursedAt?: string | null, loanNo?: string | null): string => {
   const ln = String(loanNo || "").toUpperCase();
@@ -43,10 +44,11 @@ const getDisbursementFY = (disbursedAt?: string | null, loanNo?: string | null):
 
 export default function GoldLoansPage() {
   const router = useRouter();
-  const { isBackendSession } = useAuth();
+  const { isBackendSession, user } = useAuth();
   const { addToast } = useToast();
   const { t } = useLanguage();
   const [loans, setLoans] = useState<GoldLoanRecord[]>([]);
+  const [paymentRequests, setPaymentRequests] = useState<GoldLoanPaymentChangeRequest[]>([]);
   const [trendData, setTrendData] = useState<{ weekly: BackendTrendPoint[]; monthly: BackendTrendPoint[] }>({
     weekly: [],
     monthly: [],
@@ -92,10 +94,12 @@ export default function GoldLoansPage() {
       tarkaApi.getGoldLoans(),
       tarkaApi.getGoldLoanConfig(),
       tarkaApi.getAnalyticsTrends("gold_loans").catch(() => null),
+      tarkaApi.getGoldLoanPaymentRequests({ status: "pending" }).catch(() => []),
     ])
-      .then(([loanRows, cfg, trends]) => {
+      .then(([loanRows, cfg, trends, reqRows]) => {
         if (cancelled) return;
         setLoans(loanRows.map(mapBackendGoldLoan));
+        setPaymentRequests(reqRows);
         if (trends) setTrendData({ weekly: trends.weekly, monthly: trends.monthly });
         if (cfg?.rates_by_purity) {
           setRates({
@@ -132,6 +136,20 @@ export default function GoldLoansPage() {
       cancelled = true;
     };
   }, [isBackendSession, addToast]);
+
+  const refreshGoldLoansAndRequests = async () => {
+    if (!isBackendSession) return;
+    try {
+      const [loanRows, reqRows] = await Promise.all([
+        tarkaApi.getGoldLoans(),
+        tarkaApi.getGoldLoanPaymentRequests({ status: "pending" }).catch(() => []),
+      ]);
+      setLoans(loanRows.map(mapBackendGoldLoan));
+      setPaymentRequests(reqRows);
+    } catch {
+      // ignore refresh error
+    }
+  };
 
   const openRateModal = () => {
     setRateDraft((prev) => ({
@@ -515,6 +533,14 @@ export default function GoldLoansPage() {
             </div>
           ))}
         </div>
+
+        {paymentRequests.length > 0 && (
+          <EmiPaymentRequestsPanel
+            requests={paymentRequests}
+            isDirector={user?.role === "admin"}
+            onReviewed={refreshGoldLoansAndRequests}
+          />
+        )}
 
         <TrendChartCard
           title={t("goldLoans.trendTitle", "Gold Loan Disbursement & Interest Trend (₹)")}

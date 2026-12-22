@@ -196,6 +196,8 @@ export interface BackendGoldLoanPayment {
   applied_monthly_rate: number;
   next_monthly_interest: number;
   payment_mode: string;
+  paid_by?: string | null;
+  payment_reference?: string | null;
   created_at: string;
 }
 
@@ -1556,6 +1558,52 @@ export const tarkaApi = {
   getGoldLoanReconciliations: (id: string | number) =>
     apiRequest<GoldLoanReconciliationRecord[]>(
       `/director/gold-loans/${encodeURIComponent(String(id))}/reconciliations`
+    ),
+  createGoldLoanPaymentRequest: (
+    loanId: string | number,
+    paymentId: number | string,
+    body: {
+      request_type: "edit" | "delete";
+      reason: string;
+      proposed_values?: {
+        interest_paid: number;
+        principal_paid: number;
+        payment_mode: string;
+        paid_by?: string | null;
+        payment_reference?: string | null;
+        payment_details?: import("@/types").PaymentDetailsPayload | null;
+        cash_denominations?: import("@/types").CashDenominationsPayload | null;
+      };
+    }
+  ) =>
+    apiRequest<import("@/types").GoldLoanPaymentChangeRequest>(
+      `/director/gold-loans/${encodeURIComponent(String(loanId))}/payments/${encodeURIComponent(String(paymentId))}/request`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
+  getGoldLoanPaymentRequests: (params?: { status?: "pending" | "approved" | "rejected" | "all"; gold_loan_id?: string | number }) => {
+    const sp = new URLSearchParams();
+    if (params?.status) sp.set("status", params.status);
+    if (params?.gold_loan_id !== undefined && params.gold_loan_id !== "") {
+      sp.set("gold_loan_id", String(params.gold_loan_id));
+    }
+    const qs = sp.toString();
+    return apiRequest<import("@/types").GoldLoanPaymentChangeRequest[]>(
+      `/director/gold-loans/payment-requests${qs ? `?${qs}` : ""}`
+    );
+  },
+  reviewGoldLoanPaymentRequest: (
+    requestId: number | string,
+    body: { action: "approve" | "reject"; review_note?: string }
+  ) =>
+    apiRequest<import("@/types").GoldLoanPaymentChangeRequest>(
+      `/director/gold-loans/payment-requests/${encodeURIComponent(String(requestId))}/review`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }
     ),
 };
 

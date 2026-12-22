@@ -90,13 +90,14 @@ const getMonthOverMonthTrend = (current: number, previous?: number) => {
 };
 
 export default function DashboardPage() {
-  const { isBackendSession } = useAuth();
+  const { isBackendSession, user } = useAuth();
   const { t, language } = useLanguage();
   const [timeframe, setTimeframe] = useState<"weekly" | "6m" | "3m">("6m");
   const [liveCustomers, setLiveCustomers] = useState<CustomerRecord[]>([]);
   const [liveGoldLoans, setLiveGoldLoans] = useState<GoldLoanRecord[]>([]);
   const [overview, setOverview] = useState<BackendAnalyticsOverview | null>(null);
   const [liveChart, setLiveChart] = useState<BackendPortfolioPoint[] | null>(null);
+  const [pendingEmiRequestsCount, setPendingEmiRequestsCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -105,6 +106,7 @@ export default function DashboardPage() {
       setLiveGoldLoans([]);
       setOverview(null);
       setLiveChart(null);
+      setPendingEmiRequestsCount(0);
       setIsLoading(false);
       return;
     }
@@ -115,8 +117,11 @@ export default function DashboardPage() {
       tarkaApi.getAnalyticsOverview(timeframe),
       tarkaApi.getMembers(),
       tarkaApi.getGoldLoans(),
+      user?.role === "admin"
+        ? tarkaApi.getGoldLoanPaymentRequests({ status: "pending" })
+        : Promise.resolve([]),
     ])
-      .then(([overviewRes, membersRes, loansRes]) => {
+      .then(([overviewRes, membersRes, loansRes, reqsRes]) => {
         if (cancelled) return;
         if (overviewRes.status === "fulfilled") {
           setOverview(overviewRes.value);
@@ -128,6 +133,9 @@ export default function DashboardPage() {
         if (loansRes.status === "fulfilled") {
           setLiveGoldLoans(loansRes.value.map(mapBackendGoldLoan));
         }
+        if (reqsRes.status === "fulfilled" && Array.isArray(reqsRes.value)) {
+          setPendingEmiRequestsCount(reqsRes.value.length);
+        }
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -136,7 +144,7 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [isBackendSession, timeframe]);
+  }, [isBackendSession, timeframe, user?.role]);
 
   const pendingKycList = liveCustomers.filter((c) => c.kycStatus === "Pending");
   const pendingKycCount = overview?.stats.pendingKyc ?? pendingKycList.length;
@@ -332,6 +340,30 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+
+        {user?.role === "admin" && pendingEmiRequestsCount > 0 && (
+          <Link
+            href="/gold-loans"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-amber-950 shadow-xs hover:bg-amber-100/70 transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-amber-200 text-amber-800 font-extrabold text-sm">
+                {pendingEmiRequestsCount}
+              </span>
+              <div>
+                <p className="text-sm font-extrabold">
+                  Pending EMI Edit / Delete Request{pendingEmiRequestsCount === 1 ? "" : "s"}
+                </p>
+                <p className="text-xs text-amber-800">
+                  Cashier has requested correction(s) on collected EMI entries. Click to review and approve.
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white">
+              Review in Gold Loans <ArrowRight className="h-3.5 w-3.5" />
+            </span>
+          </Link>
+        )}
 
         {/* 5 Pastel KPI Cards with Mini Sparklines */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
