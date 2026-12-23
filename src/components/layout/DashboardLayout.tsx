@@ -26,6 +26,11 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { TarkaLogo } from "@/components/ui";
+import {
+  ChristmasNavbarBadge,
+  ChristmasNavbarLights,
+  ChristmasSnowfall,
+} from "@/components/festival/ChristmasTheme";
 import { tarkaApi } from "@/services/tarkaApi";
 import type { Permission } from "@/types";
 import { LanguageSwitcher } from "./LanguageSwitcher";
@@ -377,6 +382,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex bg-background-primary">
+      <ChristmasSnowfall />
       {/* Desktop Icon-Rail Sidebar (expands on hover) */}
       <aside className="hidden lg:block w-18 shrink-0 relative z-40">
         <div
@@ -404,6 +410,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-border-light px-4 sm:px-6 py-2 flex items-center justify-between gap-3">
+          <ChristmasNavbarLights />
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -419,6 +426,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <ChristmasNavbarBadge />
             {headerGoldRates && headerGoldRates.r24 > 0 && (
               <Link
                 href="/gold-loans"
