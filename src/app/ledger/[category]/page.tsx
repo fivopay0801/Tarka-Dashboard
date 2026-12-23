@@ -490,8 +490,20 @@ export default function LedgerCategoryDetailPage() {
     },
     {
       label: t("ledger.bookDifference", "Book Difference"),
-      value: formatINR(Math.abs(categoryTotals.netBalance)),
-      sub: `${categoryTotals.netBalance >= 0 ? t("ledger.moreMoneyIn", "More money in") : t("ledger.moreMoneyOut", "More money out")} • ${dateRangeLabel}`,
+      value: formatINR(
+        Math.abs(
+          isDenominationsBook
+            ? INR_DENOMINATIONS.reduce((sum, d) => sum + d * drawerTotals[d].netCount, 0)
+            : categoryTotals.netBalance
+        )
+      ),
+      sub: `${
+        (isDenominationsBook
+          ? INR_DENOMINATIONS.reduce((sum, d) => sum + d * drawerTotals[d].netCount, 0)
+          : categoryTotals.netBalance) >= 0
+          ? t("ledger.moreMoneyIn", "More money in")
+          : t("ledger.moreMoneyOut", "More money out")
+      } • ${dateRangeLabel}`,
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/60 border-blue-200/80",
       iconClass: "bg-blue-100 text-primary-700",
       icon: <BookOpen className="h-4 w-4" />,
