@@ -31,6 +31,7 @@ import {
   Users,
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import { ChristmasDashboardBanner } from "@/components/festival/ChristmasTheme";
 import { Badge, Card, PageLoader } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
@@ -304,6 +305,7 @@ export default function DashboardPage() {
     <DashboardLayout>
       <div className="space-y-5">
         {/* Executive Hero Banner */}
+        <ChristmasDashboardBanner />
         <div className="relative overflow-hidden rounded-2xl bg-linear-to-r from-[#0A2463] via-[#1340A8] to-[#1D5BF2] p-6 sm:p-7 text-white shadow-stripe">
           <div className="absolute right-0 top-0 bottom-0 w-72 opacity-15 pointer-events-none">
             <svg viewBox="0 0 300 140" className="w-full h-full" fill="none">
