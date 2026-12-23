@@ -577,7 +577,7 @@ export function mapBackendDisbursement(item: BackendDisbursementItem): LoanDisbu
   const disb = item.disbursement;
   const approvedBy =
     item.approved_by_role === "director"
-      ? "Chairman / Director"
+      ? "Director / Director"
       : item.approved_by_role === "manager"
       ? "Society Manager"
       : item.approved_by_role || "Society Manager";
@@ -667,7 +667,7 @@ export function mapDirectorToAuthUser(director: {
     fullName: director.name,
     email: director.email,
     role: mapBackendRoleToFrontend(director.role),
-    designation: "Chairman / Director",
+    designation: "Director / Director",
     branchName: "Tarka Urban Co-op Credit Society - Main Branch",
   };
 }
@@ -868,6 +868,7 @@ export function mapBackendGoldLoan(g: BackendGoldLoan): GoldLoanRecord {
     assignedByName: g.assigned_by_name ?? null,
     assignedAt: g.assigned_at ?? null,
     assignmentNote: g.assignment_note ?? null,
+    lastPaymentDate: g.last_payment_date ?? null,
   };
 }
 

@@ -60,6 +60,7 @@ export default function CashDeskPage() {
   const [closingReason, setClosingReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState<"session" | "denominations" | "activity" | "history">("session");
 
   const canOpenDesk = can("cash_desk:open");
   const canCloseDesk = can("cash_desk:close");
@@ -447,7 +448,69 @@ export default function CashDeskPage() {
                   ))}
                 </div>
 
-                {isOpen && (
+                {/* Tab Bar */}
+                <div className="flex flex-wrap items-center gap-2 border-b border-border-light pb-3">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("session")}
+                    className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+                      activeTab === "session"
+                        ? "bg-primary-700 text-white shadow-sm"
+                        : "bg-white text-neutral-600 border border-border-light hover:bg-neutral-50"
+                    }`}
+                  >
+                    {t("cashDesk.tabSession", "Drawer Session")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("denominations")}
+                    className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+                      activeTab === "denominations"
+                        ? "bg-primary-700 text-white shadow-sm"
+                        : "bg-white text-neutral-600 border border-border-light hover:bg-neutral-50"
+                    }`}
+                  >
+                    {t("cashDesk.tabDenominations", "Denominations")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("activity")}
+                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+                      activeTab === "activity"
+                        ? "bg-primary-700 text-white shadow-sm"
+                        : "bg-white text-neutral-600 border border-border-light hover:bg-neutral-50"
+                    }`}
+                  >
+                    <span>{t("cashDesk.tabActivity", "Today's Activity")}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        activeTab === "activity" ? "bg-white/20 text-white" : "bg-neutral-100 text-neutral-700"
+                      }`}
+                    >
+                      {desk?.entries.length || 0}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("history")}
+                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+                      activeTab === "history"
+                        ? "bg-primary-700 text-white shadow-sm"
+                        : "bg-white text-neutral-600 border border-border-light hover:bg-neutral-50"
+                    }`}
+                  >
+                    <span>{t("cashDesk.tabHistory", "Past History")}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        activeTab === "history" ? "bg-white/20 text-white" : "bg-neutral-100 text-neutral-700"
+                      }`}
+                    >
+                      {desk?.recent_sessions?.length || 0}
+                    </span>
+                  </button>
+                </div>
+
+                {activeTab === "session" && isOpen && (
                   <section className={`${cardClass} space-y-4`}>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
@@ -517,6 +580,7 @@ export default function CashDeskPage() {
                   </section>
                 )}
 
+                {activeTab === "denominations" && (
                 <section className={`${cardClass} overflow-hidden p-0`}>
                   <div className="border-b border-neutral-100 px-5 py-4">
                     <h2 className="font-extrabold text-neutral-900">
@@ -529,47 +593,125 @@ export default function CashDeskPage() {
                       )}
                     </p>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-140 text-left text-sm">
-                      <thead className="bg-neutral-50 text-[11px] uppercase tracking-wide text-neutral-500">
-                        <tr>
-                          <th className="px-5 py-3 font-bold">{t("cashDesk.denomination", "Denomination")}</th>
-                          <th className="px-5 py-3 text-right font-bold">{t("cashDesk.collected", "Collected")}</th>
-                          <th className="px-5 py-3 text-right font-bold">{t("cashDesk.disbursed", "Disbursed")}</th>
-                          <th className="px-5 py-3 text-right font-bold">{t("cashDesk.netInDrawer", "Net in Drawer")}</th>
+                  <div className="overflow-x-auto p-4">
+                    <table className="w-full min-w-140 border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-neutral-100 text-neutral-700">
+                          <th className="border border-neutral-300 px-3 py-2 text-left font-extrabold">
+                            {t("cashDesk.denomination", "Denomination")}
+                          </th>
+                          <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-blue-800">
+                            Opening
+                          </th>
+                          <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-emerald-800">
+                            {t("cashDesk.collected", "Collected")}
+                          </th>
+                          <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-amber-800">
+                            {t("cashDesk.disbursed", "Disbursed")}
+                          </th>
+                          <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-primary-800">
+                            {t("cashDesk.netInDrawer", "Net in Drawer")}
+                          </th>
+                          <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold">
+                            Net Value (₹)
+                          </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-neutral-100">
+                      <tbody>
                         {(desk?.denomination_summary.denominations || []).map((denomination) => {
                           const key = String(denomination);
+                          const opening = Number(
+                            session?.opening_cash_denominations?.notes?.[key] || 0
+                          );
                           const collected =
                             desk?.denomination_summary.in_counts[key] || 0;
                           const disbursed =
                             desk?.denomination_summary.out_counts[key] || 0;
-                          const net = desk?.denomination_summary.net_counts[key] || 0;
+                          const net = opening + collected - disbursed;
+                          const netValue = denomination * net;
                           return (
-                            <tr key={denomination}>
-                              <td className="px-5 py-2.5 font-semibold text-neutral-800">
+                            <tr key={denomination} className="hover:bg-blue-50/40">
+                              <td className="border border-neutral-200 px-3 py-2 font-bold text-neutral-900">
                                 ₹{denomination.toLocaleString("en-IN")}
                               </td>
-                              <td className="px-5 py-2.5 text-right font-semibold text-emerald-700">
+                              <td className="border border-neutral-200 px-3 py-2 text-right font-semibold text-blue-700 tabular-nums">
+                                {opening}
+                              </td>
+                              <td className="border border-neutral-200 px-3 py-2 text-right font-semibold text-emerald-700 tabular-nums">
                                 {collected}
                               </td>
-                              <td className="px-5 py-2.5 text-right font-semibold text-amber-800">
+                              <td className="border border-neutral-200 px-3 py-2 text-right font-semibold text-amber-700 tabular-nums">
                                 {disbursed}
                               </td>
-                              <td className="px-5 py-2.5 text-right font-extrabold text-neutral-900">
-                                {net > 0 ? `+${net}` : net}
+                              <td className="border border-neutral-200 px-3 py-2 text-right font-extrabold text-primary-700 tabular-nums">
+                                {net}
+                              </td>
+                              <td className="border border-neutral-200 px-3 py-2 text-right font-bold text-neutral-900 tabular-nums">
+                                {net !== 0 ? (
+                                  <div className="flex items-center justify-between gap-3">
+                                    <span className="text-xs font-medium text-neutral-500">
+                                      {denomination} × {net}
+                                    </span>
+                                    <span>{formatINR(netValue)}</span>
+                                  </div>
+                                ) : (
+                                  formatINR(netValue)
+                                )}
                               </td>
                             </tr>
                           );
                         })}
                       </tbody>
+                      <tfoot>
+                        <tr className="bg-emerald-50/70 font-extrabold text-neutral-900">
+                          <td className="border border-neutral-300 px-3 py-2">Total</td>
+                          <td className="border border-neutral-300 px-3 py-2 text-right text-blue-800 tabular-nums">
+                            {(desk?.denomination_summary.denominations || []).reduce(
+                              (s, d) =>
+                                s + Number(session?.opening_cash_denominations?.notes?.[String(d)] || 0),
+                              0
+                            )}
+                          </td>
+                          <td className="border border-neutral-300 px-3 py-2 text-right text-emerald-800 tabular-nums">
+                            {(desk?.denomination_summary.denominations || []).reduce(
+                              (s, d) => s + (desk?.denomination_summary.in_counts[String(d)] || 0),
+                              0
+                            )}
+                          </td>
+                          <td className="border border-neutral-300 px-3 py-2 text-right text-amber-800 tabular-nums">
+                            {(desk?.denomination_summary.denominations || []).reduce(
+                              (s, d) => s + (desk?.denomination_summary.out_counts[String(d)] || 0),
+                              0
+                            )}
+                          </td>
+                          <td className="border border-neutral-300 px-3 py-2 text-right text-primary-800 tabular-nums">
+                            {(desk?.denomination_summary.denominations || []).reduce((s, d) => {
+                              const k = String(d);
+                              const op = Number(session?.opening_cash_denominations?.notes?.[k] || 0);
+                              const inc = desk?.denomination_summary.in_counts[k] || 0;
+                              const out = desk?.denomination_summary.out_counts[k] || 0;
+                              return s + (op + inc - out);
+                            }, 0)}
+                          </td>
+                          <td className="border border-neutral-300 px-3 py-2 text-right text-emerald-900 tabular-nums">
+                            {formatINR(
+                              (desk?.denomination_summary.denominations || []).reduce((s, d) => {
+                                const k = String(d);
+                                const op = Number(session?.opening_cash_denominations?.notes?.[k] || 0);
+                                const inc = desk?.denomination_summary.in_counts[k] || 0;
+                                const out = desk?.denomination_summary.out_counts[k] || 0;
+                                return s + d * (op + inc - out);
+                              }, 0)
+                            )}
+                          </td>
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                 </section>
+                )}
 
-                {isPendingReview && session && (
+                {activeTab === "session" && isPendingReview && session && (
                   <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                       <div>
@@ -597,7 +739,7 @@ export default function CashDeskPage() {
                   </section>
                 )}
 
-                {isClosed && session && (
+                {activeTab === "session" && isClosed && session && (
                   <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
@@ -621,7 +763,7 @@ export default function CashDeskPage() {
                   </section>
                 )}
 
-                {canOpen && (
+                {activeTab === "session" && canOpen && (
                   <section className={`${cardClass} space-y-4`}>
                     <div>
                       <h2 className="text-base font-extrabold text-neutral-900">
@@ -690,7 +832,7 @@ export default function CashDeskPage() {
                   </section>
                 )}
 
-                {!session && !canOpenDesk && (
+                {activeTab === "session" && !session && !canOpenDesk && (
                   <div className={cardClass}>
                     <p className="text-sm text-neutral-600">
                       {t(
@@ -701,6 +843,7 @@ export default function CashDeskPage() {
                   </div>
                 )}
 
+                {activeTab === "activity" && (
                 <section className={`${cardClass} overflow-hidden p-0`}>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 px-5 py-4">
                     <div>
@@ -766,11 +909,12 @@ export default function CashDeskPage() {
                             <th className="px-5 py-3 font-bold">{t("cashDesk.colVoucherDetails", "Voucher / Details")}</th>
                             <th className="px-5 py-3 font-bold">{t("cashDesk.colBook", "Book")}</th>
                             <th className="px-5 py-3 font-bold">{t("cashDesk.colMode", "Mode")}</th>
+                            <th className="px-5 py-3 font-bold">{t("cashDesk.colDenominations", "Denominations")}</th>
                             <th className="px-5 py-3 text-right font-bold">{t("cashDesk.colCashMovement", "Cash Movement")}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-neutral-100">
-                          {desk.entries.map((entry) => (
+                          {[...desk.entries].sort((a, b) => Number(b.id) - Number(a.id)).map((entry) => (
                             <tr key={entry.id} className="hover:bg-neutral-50/70">
                               <td className="px-5 py-3">
                                 <p className="font-bold text-neutral-900">{entry.voucher_no}</p>
@@ -787,6 +931,28 @@ export default function CashDeskPage() {
                               <td className="px-5 py-3 text-xs text-neutral-600">
                                 {entry.payment_mode || "Cash"}
                               </td>
+                              <td className="px-5 py-3 text-xs text-neutral-700">
+                                {(() => {
+                                  const rawDenom = entry.cash_denominations as unknown as
+                                    | { counts?: Record<string, number>; notes?: Record<string, number> }
+                                    | null
+                                    | undefined;
+                                  const counts = rawDenom?.counts || rawDenom?.notes;
+                                  const parts = counts
+                                    ? Object.entries(counts)
+                                        .filter(([, c]) => Number(c) > 0)
+                                        .sort((a, b) => Number(b[0]) - Number(a[0]))
+                                        .map(([d, c]) => `₹${d}×${c}`)
+                                    : [];
+                                  return parts.length > 0 ? (
+                                    <span className="font-medium text-neutral-700">
+                                      {parts.join(", ")}
+                                    </span>
+                                  ) : (
+                                    <span className="text-neutral-400">—</span>
+                                  );
+                                })()}
+                              </td>
                               <td
                                 className={`px-5 py-3 text-right font-extrabold ${
                                   entry.type === "Credit" ? "text-emerald-700" : "text-amber-800"
@@ -802,8 +968,10 @@ export default function CashDeskPage() {
                     </div>
                   )}
                 </section>
+                )}
 
                 {/* Past Days Cash Desk History */}
+                {activeTab === "history" && (
                 <section className={`${cardClass} overflow-hidden p-0`}>
                   <div className="border-b border-neutral-100 px-5 py-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -888,6 +1056,7 @@ export default function CashDeskPage() {
                     </div>
                   )}
                 </section>
+                )}
               </>
             )}
           </>

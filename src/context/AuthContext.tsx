@@ -322,7 +322,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role === "admin" &&
         ["dashboard:view", "rbac:view", "audit_logs:view"].includes(permission)
       ) {
-        return { ok: false, error: "Core Chairman permissions cannot be disabled" };
+        return { ok: false, error: "Core Director permissions cannot be disabled" };
       }
 
       const previousMatrix = rolePermissions;

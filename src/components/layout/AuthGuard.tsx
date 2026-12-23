@@ -71,7 +71,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
                   router.refresh();
                 }}
               >
-                Switch to Chairman
+                Switch to Director
               </Button>
             ) : (
               <Button

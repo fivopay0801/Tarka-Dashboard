@@ -234,6 +234,7 @@ export interface GoldLoanRecord {
   assignedByName?: string | null;
   assignedAt?: string | null;
   assignmentNote?: string | null;
+  lastPaymentDate?: string | null;
 }
 
 export type LedgerCategory =
@@ -263,6 +264,7 @@ export interface LedgerEntryRecord {
   assignedByName?: string | null;
   assignedAt?: string | null;
   assignmentNote?: string | null;
+  lastPaymentDate?: string | null;
 }
 
 export type DisbursementMethod = "IMPS" | "NEFT" | "RTGS" | "UPI" | "Cash" | "Cheque" | "Bank Transfer";

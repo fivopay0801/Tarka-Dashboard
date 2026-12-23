@@ -54,7 +54,7 @@ export default function LoginPage() {
     loginAsRole("admin");
     addToast({
       type: "info",
-      message: "Previewing offline demo as Chairman",
+      message: "Previewing offline demo as Director",
     });
     router.push("/dashboard");
   };

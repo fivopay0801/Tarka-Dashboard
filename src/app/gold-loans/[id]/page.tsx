@@ -178,6 +178,10 @@ export default function GoldLoanDetailPage() {
     paymentReference: "",
     reason: "",
   });
+  const [emiEditPaymentDetails, setEmiEditPaymentDetails] = useState<PaymentDetailsPayload>({});
+  const [emiEditCashDenominations, setEmiEditCashDenominations] = useState<CashDenominationsPayload>(
+    createEmptyDenominations
+  );
   const [isSubmittingEmiRequest, setIsSubmittingEmiRequest] = useState(false);
   const [topupAmountInput, setTopupAmountInput] = useState("");
   const [isSubmittingTopup, setIsSubmittingTopup] = useState(false);
@@ -345,7 +349,15 @@ export default function GoldLoanDetailPage() {
                 principal_paid: Math.max(0, Math.round(Number(emiRequestForm.principalPaid) || 0)),
                 payment_mode: emiRequestForm.paymentMode,
                 paid_by: emiRequestForm.paidBy.trim() || null,
-                payment_reference: emiRequestForm.paymentReference.trim() || null,
+                payment_reference:
+                  (emiEditPaymentDetails as Record<string, string | undefined>).utr_number?.trim() ||
+                  (emiEditPaymentDetails as Record<string, string | undefined>).upi_reference?.trim() ||
+                  emiRequestForm.paymentReference.trim() ||
+                  null,
+                cash_denominations:
+                  emiRequestForm.paymentMode === "Cash" && emiEditCashDenominations.total > 0
+                    ? emiEditCashDenominations
+                    : undefined,
               },
             };
 
@@ -886,6 +898,11 @@ export default function GoldLoanDetailPage() {
             />
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-extrabold text-white">{loan.loanNo}</h1>
+              {loan.fileNo && (
+                <span className="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white">
+                  Khata / File: {loan.fileNo}
+                </span>
+              )}
               <Badge
                 dot
                 variant={
@@ -1514,6 +1531,25 @@ export default function GoldLoanDetailPage() {
                   key: "payment_mode",
                   header: "Mode",
                   render: (v) => <Badge variant="neutral">{String(v)}</Badge>,
+                },
+                {
+                  key: "collected_by",
+                  header: "Collected By",
+                  render: (_, row) => {
+                    const r = row as unknown as Record<string, unknown>;
+                    const details = r.payment_details as Record<string, unknown> | null | undefined;
+                    const collector =
+                      (r.collected_by_name as string) ||
+                      (details?.collected_by_name as string) ||
+                      (r.recorded_by_name as string) ||
+                      (r.collected_by as string) ||
+                      null;
+                    return collector ? (
+                      <span className="text-xs font-semibold text-neutral-700">{collector}</span>
+                    ) : (
+                      <span className="text-neutral-400">—</span>
+                    );
+                  },
                 },
                 {
                   key: "action",
@@ -2597,12 +2633,7 @@ export default function GoldLoanDetailPage() {
                       onChange={(e) =>
                         setEmiRequestForm((prev) => ({ ...prev, paymentMode: e.target.value }))
                       }
-                      options={[
-                        { label: "Cash", value: "Cash" },
-                        { label: "UPI / QR Pay", value: "UPI / QR Pay" },
-                        { label: "Bank Transfer", value: "Bank Transfer" },
-                        { label: "Cheque", value: "Cheque" },
-                      ]}
+                      options={PAYMENT_MODE_OPTIONS}
                     />
                     <Input
                       label="Paid By (Optional)"
@@ -2612,18 +2643,35 @@ export default function GoldLoanDetailPage() {
                       }
                     />
                   </div>
-                  {emiRequestForm.paymentMode !== "Cash" && (
-                    <Input
-                      label="UTR / Reference No. (Optional)"
-                      value={emiRequestForm.paymentReference}
-                      onChange={(e) =>
-                        setEmiRequestForm((prev) => ({
-                          ...prev,
-                          paymentReference: e.target.value,
-                        }))
-                      }
-                    />
-                  )}
+                  {(() => {
+                    const correctedTotal =
+                      Math.max(0, Math.round(Number(emiRequestForm.interestPaid) || 0)) +
+                      Math.max(0, Math.round(Number(emiRequestForm.principalPaid) || 0));
+                    const originalTotal = Math.round(Number(emiRequestTarget.payment.total_paid) || 0);
+                    const wasCash = emiRequestTarget.payment.payment_mode === "Cash";
+                    const isCash = emiRequestForm.paymentMode === "Cash";
+                    const cashDiff = wasCash ? correctedTotal - originalTotal : correctedTotal;
+
+                    if (isCash && wasCash && cashDiff === 0) {
+                      return (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                          Original {formatINR(originalTotal)} cash already recorded — no denomination adjustment needed.
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <PaymentModeDetailsInput
+                        mode={emiRequestForm.paymentMode as PaymentMode}
+                        value={emiEditPaymentDetails}
+                        onChange={setEmiEditPaymentDetails}
+                        cashDenominations={emiEditCashDenominations}
+                        onCashDenominationsChange={setEmiEditCashDenominations}
+                        targetAmount={isCash ? Math.abs(cashDiff) : correctedTotal}
+                        direction={isCash && cashDiff < 0 ? "out" : "in"}
+                      />
+                    );
+                  })()}
                 </div>
               )}
 

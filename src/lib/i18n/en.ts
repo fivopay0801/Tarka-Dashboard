@@ -8,7 +8,7 @@ export const en = {
     headerMeta: "9,000 Members • 4,000 Active • Single Branch",
   },
   roles: {
-    admin: "Chairman",
+    admin: "Director",
     branch_manager: "Society Manager",
     cashier: "Cashier / Teller",
   },

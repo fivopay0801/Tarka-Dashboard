@@ -142,9 +142,9 @@ function getActivityDescription(row: AuditLogRecord): string {
 function getRoleLabel(role: string | null): string {
   if (!role) return "Unknown role";
   const knownRoles: Record<string, string> = {
-    admin: "Chairman",
+    admin: "Director",
     cashier: "Cashier",
-    director: "Chairman",
+    director: "Director",
     manager: "Society Manager",
   };
   return knownRoles[role.toLowerCase()] ||
@@ -362,13 +362,30 @@ export default function LogsPage() {
     {
       key: "resource",
       header: t("logs.colRecord", "Record"),
-      render: (_, row) => (
-        <div className="min-w-40">
-          <p className="font-medium text-neutral-800">
-            {getRecordLabel({ ...row, resource: getResourceKey(row) })}
-          </p>
-        </div>
-      ),
+      render: (_, row) => {
+        const resKey = getResourceKey(row);
+        const label = getRecordLabel({ ...row, resource: resKey });
+        const href =
+          row.resource_id && (resKey === "gold-loans" || resKey === "gold_loans")
+            ? `/gold-loans/${row.resource_id}`
+            : row.resource_id && (resKey === "members" || resKey === "customers")
+            ? `/customers/${row.resource_id}`
+            : null;
+        return (
+          <div className="min-w-40">
+            {href ? (
+              <a
+                href={href}
+                className="font-semibold text-primary-700 hover:underline"
+              >
+                {label} →
+              </a>
+            ) : (
+              <p className="font-medium text-neutral-800">{label}</p>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "outcome",

@@ -709,7 +709,10 @@ export default function LedgerCategoryDetailPage() {
                 </div>
               </div>
               <Badge variant="success">
-                {t("ledger.netCashDrawer", "Net Cash Drawer:")} {formatINR(categoryTotals.netBalance)}
+                {t("ledger.netCashDrawer", "Net Cash Drawer:")}{" "}
+                {formatINR(
+                  INR_DENOMINATIONS.reduce((sum, d) => sum + d * drawerTotals[d].netCount, 0)
+                )}
               </Badge>
             </div>
             <div className="overflow-x-auto rounded-xl border border-neutral-300 bg-white">

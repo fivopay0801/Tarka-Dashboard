@@ -64,7 +64,7 @@ export const ALL_PERMISSIONS: Permission[] = [
 export const ROLE_DEFINITIONS: Record<BuiltInRole, RoleDefinition> = {
   admin: {
     id: "admin",
-    label: "Chairman",
+    label: "Director",
     description: "Full access across all society screens, staff onboarding, disbursements, and RBAC.",
     defaultHome: "/dashboard",
     badgeColor: "primary",
@@ -329,7 +329,7 @@ export const DEMO_USERS: Record<BuiltInRole, AuthUser> = {
     fullName: "Rajesh Deshmukh",
     email: "admin@tarkacoop.in",
     role: "admin",
-    designation: "Chairman",
+    designation: "Director",
     branchName: "Tarka Urban Co-op Credit Society - Main Branch",
   },
   branch_manager: {

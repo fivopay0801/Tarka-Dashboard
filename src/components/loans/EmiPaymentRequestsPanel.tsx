@@ -193,7 +193,12 @@ export function EmiPaymentRequestsPanel({
                     <span className="font-semibold text-neutral-700">
                       {req.requested_by_name || req.requested_by_role}
                     </span>{" "}
-                    ({req.requested_by_role}) on {formatDateIN(req.created_at)}
+                    ({req.requested_by_role}) on{" "}
+                    {formatDateIN(
+                      req.created_at ||
+                        (req as unknown as Record<string, string | undefined>).createdAt ||
+                        req.reviewed_at
+                    )}
                     {req.reviewed_at && (
                       <>
                         {" "}

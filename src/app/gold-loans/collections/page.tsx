@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Banknote, ClipboardList, Coins, Download, FileSpreadsheet, FileText, Search, UserCheck } from "lucide-react";
+import { AlertCircle, Banknote, CheckCircle2, ClipboardList, Coins, Download, FileSpreadsheet, FileText, Search, UserCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { Badge, Breadcrumbs, Button, Card, Input, PageLoader, Table, Tabs, useToast } from "@/components/ui";
 import type { TableColumn } from "@/components/ui";
@@ -65,6 +65,11 @@ export default function GoldLoanCollectionsPage() {
     return loans.filter((l) => {
       if (!l.assignedCashierId) return false;
       if (l.status === "Closed") return false;
+      const paidTime = l.lastPaymentDate ? new Date(l.lastPaymentDate).getTime() : 0;
+      const assignTime = l.assignedAt ? new Date(l.assignedAt).getTime() : 0;
+      const paidAfterAssign =
+        paidTime > 0 && assignTime > 0 && paidTime > assignTime && paidTime <= Date.now();
+      if (paidAfterAssign) return false;
       if (!isDirectorOrManager || cashierFilter === "ME") {
         const myNumericId = Number(user?.id);
         if (Number.isFinite(myNumericId) && myNumericId > 0) {
@@ -91,14 +96,18 @@ export default function GoldLoanCollectionsPage() {
         l.memberId.toLowerCase().includes(q) ||
         (l.assignedCashierName || "").toLowerCase().includes(q)
       );
-    });
+    }).sort((a, b) => new Date(b.assignedAt || 0).getTime() - new Date(a.assignedAt || 0).getTime());
   }, [assignedLoans, filterMode, search]);
 
   const historyLoans = useMemo(() => {
     const q = search.trim().toLowerCase();
     return loans.filter((l) => {
       if (!l.assignedCashierId) return false;
-      if (l.status !== "Closed" && l.outstandingPrincipal >= l.sanctionedAmount) return false;
+      const paidTime = l.lastPaymentDate ? new Date(l.lastPaymentDate).getTime() : 0;
+      const assignTime = l.assignedAt ? new Date(l.assignedAt).getTime() : 0;
+      const paidAfterAssign =
+        paidTime > 0 && assignTime > 0 && paidTime > assignTime && paidTime <= Date.now();
+      if (l.status !== "Closed" && !paidAfterAssign) return false;
       if (!isDirectorOrManager || cashierFilter === "ME") {
         const myNumericId = Number(user?.id);
         const matchesMe =
@@ -116,6 +125,10 @@ export default function GoldLoanCollectionsPage() {
         l.memberId.toLowerCase().includes(q) ||
         (l.assignedCashierName || "").toLowerCase().includes(q)
       );
+    }).sort((a, b) => {
+      const timeB = new Date(b.lastPaymentDate || b.assignedAt || 0).getTime();
+      const timeA = new Date(a.lastPaymentDate || a.assignedAt || 0).getTime();
+      return timeB - timeA;
     });
   }, [loans, isDirectorOrManager, cashierFilter, user?.id, user?.fullName, search]);
 
@@ -130,6 +143,7 @@ export default function GoldLoanCollectionsPage() {
       { header: "Member", key: "memberName" },
       { header: "Member ID", key: "memberId" },
       { header: "Assigned Cashier", key: "assignedCashierName" },
+      { header: "Collected By", key: "collectedByName" },
       { header: "Assigned By", key: "assignedByName" },
       { header: "Principal Bal.", key: "outstandingPrincipal" },
       { header: "Interest Due", key: "monthlyInterestDue" },
@@ -144,6 +158,7 @@ export default function GoldLoanCollectionsPage() {
       memberName: l.memberName,
       memberId: l.memberId,
       assignedCashierName: l.assignedCashierName || "—",
+      collectedByName: l.assignedCashierName || "—",
       assignedByName: l.assignedByName || "—",
       outstandingPrincipal: l.outstandingPrincipal,
       monthlyInterestDue: l.monthlyInterestDue,
@@ -161,9 +176,14 @@ export default function GoldLoanCollectionsPage() {
       key: "loanNo",
       header: t("goldLoans.colLoanKhata", "Loan / Khata No"),
       render: (v, row) => (
-        <Link href={`/gold-loans/${row.id}`} className="font-bold text-primary-700 hover:underline">
-          {String(v)}
-        </Link>
+        <div>
+          <Link href={`/gold-loans/${row.id}`} className="font-bold text-primary-700 hover:underline">
+            {String(v)}
+          </Link>
+          {row.fileNo && (
+            <p className="text-[11px] text-neutral-500 mt-0.5">Khata / File: {row.fileNo}</p>
+          )}
+        </div>
       ),
     },
     {
@@ -225,16 +245,45 @@ export default function GoldLoanCollectionsPage() {
         </Badge>
       ),
     },
+    ...(activeTab === "history"
+      ? [
+          {
+            key: "lastPaymentDate" as keyof GoldLoanRecord,
+            header: "Collected By",
+            render: (_: unknown, row: GoldLoanRecord) => (
+              <div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                  <UserCheck className="h-3 w-3" />
+                  {row.assignedCashierName || "—"}
+                </span>
+                {row.lastPaymentDate && (
+                  <p className="text-[10px] text-neutral-400 mt-0.5">
+                    {formatDateIN(row.lastPaymentDate)}
+                  </p>
+                )}
+              </div>
+            ),
+          },
+        ]
+      : []),
     {
       key: "id",
       header: t("common.actions", "Action"),
-      render: (v) => (
-        <Link href={`/gold-loans/${String(v)}`}>
-          <Button size="sm" icon={<Banknote className="h-3.5 w-3.5" />}>
-            Collect EMI
-          </Button>
-        </Link>
-      ),
+      render: (v) =>
+        activeTab === "history" ? (
+          <Link href={`/gold-loans/${String(v)}`}>
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Collected
+            </span>
+          </Link>
+        ) : (
+          <Link href={`/gold-loans/${String(v)}`}>
+            <Button size="sm" icon={<Banknote className="h-3.5 w-3.5" />}>
+              Collect EMI
+            </Button>
+          </Link>
+        ),
     },
   ];
 
@@ -386,7 +435,7 @@ export default function GoldLoanCollectionsPage() {
               tabs={[
                 {
                   id: "queue",
-                  label: "Active Queue",
+                  label: "Pending Queue",
                   badge: filtered.length,
                   content: (
                     <div className="pt-2">

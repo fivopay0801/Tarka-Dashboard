@@ -31,7 +31,7 @@ function PermissionSwitch({ checked, disabled, locked, label, onChange }: Toggle
       aria-label={label}
       disabled={disabled || locked}
       onClick={onChange}
-      title={locked ? "Required for Chairman access" : disabled ? "Click Edit Access to modify" : label}
+      title={locked ? "Required for Director access" : disabled ? "Click Edit Access to modify" : label}
       className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-bold border transition-all whitespace-nowrap ${
         locked
           ? "bg-emerald-50 border-emerald-200 text-emerald-700 cursor-not-allowed opacity-85"
