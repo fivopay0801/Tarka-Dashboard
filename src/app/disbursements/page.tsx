@@ -102,17 +102,7 @@ export default function LoanDisbursementPage() {
     if (recordForm.paymentMode === "Cash") {
       return amt > 0 && cashDenominations.total === amt;
     }
-    if (recordForm.paymentMode === "UPI") {
-      return /^[^\s@]+@[^\s@]+$/.test((paymentDetails.upi_id || "").trim());
-    }
-    if (recordForm.paymentMode === "Cheque") {
-      return (
-        (paymentDetails.cheque_no || "").trim().length >= 4 &&
-        (paymentDetails.bank_name || "").trim().length >= 2 &&
-        Boolean((paymentDetails.cheque_date || "").trim())
-      );
-    }
-    return (paymentDetails.bank_name || "").trim().length >= 2;
+    return Boolean(recordForm.transactionId.trim());
   })();
 
   const feeAmountNum = Math.max(0, Math.round(Number(recordForm.processingFee) || 0));

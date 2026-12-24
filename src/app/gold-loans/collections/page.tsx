@@ -64,6 +64,7 @@ export default function GoldLoanCollectionsPage() {
   const assignedLoans = useMemo(() => {
     return loans.filter((l) => {
       if (!l.assignedCashierId) return false;
+      if (l.disbursementStatus !== "disbursed") return false;
       if (l.status === "Closed") return false;
       const paidTime = l.lastPaymentDate ? new Date(l.lastPaymentDate).getTime() : 0;
       const assignTime = l.assignedAt ? new Date(l.assignedAt).getTime() : 0;

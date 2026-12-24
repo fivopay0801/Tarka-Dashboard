@@ -940,9 +940,11 @@ export default function CashDeskPage() {
                                   const counts = rawDenom?.counts || rawDenom?.notes;
                                   const parts = counts
                                     ? Object.entries(counts)
-                                        .filter(([, c]) => Number(c) > 0)
+                                        .filter(([, c]) => Number(c) !== 0)
                                         .sort((a, b) => Number(b[0]) - Number(a[0]))
-                                        .map(([d, c]) => `₹${d}×${c}`)
+                                        .map(([d, c]) =>
+                                          Number(c) < 0 ? `−₹${d}×${Math.abs(Number(c))}` : `₹${d}×${c}`
+                                        )
                                     : [];
                                   return parts.length > 0 ? (
                                     <span className="font-medium text-neutral-700">

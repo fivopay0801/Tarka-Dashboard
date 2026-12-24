@@ -286,17 +286,48 @@ export default function LedgerCategoryDetailPage() {
     for (const d of INR_DENOMINATIONS) {
       summary[d] = { inCount: 0, outCount: 0, netCount: 0 };
     }
+    const seenRefs = new Set<string>();
     for (const entry of categoryDateEntries) {
-      if (entry.paymentMode !== "Cash" || !entry.cashDenominations?.notes) continue;
+      const rawDenom = entry.cashDenominations as unknown as
+        | {
+            notes?: Record<string, number>;
+            counts?: Record<string, number>;
+            change_returned?: Record<string, number>;
+          }
+        | null
+        | undefined;
+      const denomMap = rawDenom?.notes || rawDenom?.counts;
+      const changeMap = rawDenom?.change_returned;
+      if (entry.paymentMode !== "Cash" || !denomMap) continue;
+      const rawEntry = entry as unknown as Record<string, unknown>;
+      const refType = (rawEntry.referenceType || rawEntry.reference_type) as string | undefined;
+      const refId = (rawEntry.referenceId || rawEntry.reference_id) as string | number | undefined;
+      const refKey = refType && refId ? `${refType}:${refId}:${entry.type}` : null;
+      if (refKey) {
+        if (seenRefs.has(refKey)) continue;
+        seenRefs.add(refKey);
+      }
       for (const d of INR_DENOMINATIONS) {
-        const c = Math.max(0, Math.floor(Number(entry.cashDenominations.notes[String(d)] || 0)));
-        if (c === 0) continue;
-        if (entry.type === "Credit") {
-          summary[d].inCount += c;
-          summary[d].netCount += c;
-        } else {
-          summary[d].outCount += c;
-          summary[d].netCount -= c;
+        const rawVal = Math.floor(Number(denomMap[String(d)] || 0));
+        if (rawVal > 0) {
+          if (entry.type === "Credit") {
+            summary[d].inCount += rawVal;
+            summary[d].netCount += rawVal;
+          } else {
+            summary[d].outCount += rawVal;
+            summary[d].netCount -= rawVal;
+          }
+        } else if (rawVal < 0) {
+          const absVal = Math.abs(rawVal);
+          summary[d].outCount += absVal;
+          summary[d].netCount -= absVal;
+        }
+        if (changeMap) {
+          const chg = Math.max(0, Math.floor(Number(changeMap[String(d)] || 0)));
+          if (chg > 0) {
+            summary[d].outCount += chg;
+            summary[d].netCount -= chg;
+          }
         }
       }
     }
