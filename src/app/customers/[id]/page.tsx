@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowLeftRight,
+  Banknote,
   CheckCircle2,
   Coins,
   Download,
@@ -22,6 +23,11 @@ import {
   XCircle,
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import {
+  BulkGoldLoanPayModal,
+  isLoanPayable,
+  type BulkLoanActionMode,
+} from "@/components/loans/BulkGoldLoanPayModal";
 import {
   Badge,
   Breadcrumbs,
@@ -64,6 +70,9 @@ export default function CustomerDetailPage() {
   const [isUpdatingKyc, setIsUpdatingKyc] = useState(false);
   const [previewCert, setPreviewCert] = useState<SharePurchaseRecord | null>(null);
   const [previewFd, setPreviewFd] = useState<FixedDepositRecord | null>(null);
+  const [selectedLoanIds, setSelectedLoanIds] = useState<string[]>([]);
+  const [bulkPayModalOpen, setBulkPayModalOpen] = useState(false);
+  const [bulkPayDefaultMode, setBulkPayDefaultMode] = useState<BulkLoanActionMode>("interest_only");
 
   // Edit Member Profile modal state
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -169,6 +178,34 @@ export default function CustomerDetailPage() {
     }));
   }, [backendMember, customer]);
 
+  const payableMemberLoans = useMemo(
+    () => memberLoans.filter(isLoanPayable),
+    [memberLoans]
+  );
+
+  const selectedMemberLoans = useMemo(
+    () => payableMemberLoans.filter((l) => selectedLoanIds.includes(l.id)),
+    [payableMemberLoans, selectedLoanIds]
+  );
+
+  const allMemberLoansSelected =
+    payableMemberLoans.length > 0 &&
+    payableMemberLoans.every((l) => selectedLoanIds.includes(l.id));
+
+  const toggleMemberLoanSelection = (loanId: string) => {
+    setSelectedLoanIds((prev) =>
+      prev.includes(loanId) ? prev.filter((id) => id !== loanId) : [...prev, loanId]
+    );
+  };
+
+  const toggleAllMemberLoans = () => {
+    if (allMemberLoansSelected) {
+      setSelectedLoanIds([]);
+    } else {
+      setSelectedLoanIds(payableMemberLoans.map((l) => l.id));
+    }
+  };
+
   const memberShares = useMemo(() => {
     if (!customer || !backendMember?.share_purchases) return [];
     return backendMember.share_purchases.map((s) => ({
@@ -268,6 +305,34 @@ export default function CustomerDetailPage() {
   ];
 
   const loanColumns: TableColumn<GoldLoanRecord>[] = [
+    {
+      key: "_select",
+      width: "40px",
+      header: (
+        <input
+          type="checkbox"
+          aria-label="Select all payable loans"
+          checked={allMemberLoansSelected}
+          disabled={payableMemberLoans.length === 0}
+          onChange={toggleAllMemberLoans}
+          className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-500 cursor-pointer disabled:opacity-40"
+        />
+      ),
+      render: (_, row) => {
+        const payable = isLoanPayable(row);
+        return (
+          <input
+            type="checkbox"
+            aria-label={`Select ${row.loanNo}`}
+            checked={selectedLoanIds.includes(row.id)}
+            disabled={!payable}
+            onClick={(e) => e.stopPropagation()}
+            onChange={() => toggleMemberLoanSelection(row.id)}
+            className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-500 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+          />
+        );
+      },
+    },
     {
       key: "loanNo",
       header: "Loan No",
@@ -784,12 +849,77 @@ export default function CustomerDetailPage() {
                       <p className="text-xs text-neutral-500">
                         Gold Loan accounts & monthly P.A. interest summary for {customer.fullName}
                       </p>
-                      <Link href="/gold-loans/apply">
-                        <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />}>
-                          {t("goldLoans.applyGoldLoan", "Apply Gold Loan")}
-                        </Button>
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {payableMemberLoans.length > 1 && selectedMemberLoans.length === 0 && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={toggleAllMemberLoans}
+                          >
+                            Select All ({payableMemberLoans.length})
+                          </Button>
+                        )}
+                        <Link href="/gold-loans/apply">
+                          <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />}>
+                            {t("goldLoans.applyGoldLoan", "Apply Gold Loan")}
+                          </Button>
+                        </Link>
+                      </div>
                     </div>
+                    {selectedMemberLoans.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary-200 bg-primary-50/70 px-4 py-3">
+                        <div className="text-xs">
+                          <p className="font-extrabold text-primary-900">
+                            {selectedMemberLoans.length} {selectedMemberLoans.length === 1 ? "loan" : "loans"} selected
+                          </p>
+                          <p className="text-primary-700 mt-0.5">
+                            Est. Monthly Interest:{" "}
+                            <strong>
+                              {formatINR(
+                                selectedMemberLoans.reduce((s, l) => s + (l.monthlyInterestDue || 0), 0)
+                              )}
+                            </strong>{" "}
+                            • Principal:{" "}
+                            <strong>
+                              {formatINR(
+                                selectedMemberLoans.reduce((s, l) => s + (l.outstandingPrincipal || 0), 0)
+                              )}
+                            </strong>
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            icon={<Banknote className="h-3.5 w-3.5" />}
+                            onClick={() => {
+                              setBulkPayDefaultMode("interest_only");
+                              setBulkPayModalOpen(true);
+                            }}
+                          >
+                            Collect Interest ({selectedMemberLoans.length})
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                            icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                            onClick={() => {
+                              setBulkPayDefaultMode("foreclose");
+                              setBulkPayModalOpen(true);
+                            }}
+                          >
+                            Foreclose ({selectedMemberLoans.length})
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setSelectedLoanIds([])}
+                          >
+                            Clear
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                     <Table
                       data={memberLoans}
                       columns={loanColumns}
@@ -1021,6 +1151,19 @@ export default function CustomerDetailPage() {
             </div>
           </form>
         </Modal>
+
+        <BulkGoldLoanPayModal
+          isOpen={bulkPayModalOpen}
+          onClose={() => setBulkPayModalOpen(false)}
+          loans={selectedMemberLoans}
+          defaultMode={bulkPayDefaultMode}
+          onCompleted={async () => {
+            setSelectedLoanIds([]);
+            const refreshed = await tarkaApi.getMemberById(params.id);
+            setBackendMember(refreshed);
+            setCustomer(mapMemberToCustomer(refreshed));
+          }}
+        />
       </div>
     </DashboardLayout>
   );

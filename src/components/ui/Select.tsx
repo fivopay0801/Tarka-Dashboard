@@ -291,7 +291,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                           selected && "font-semibold"
                         )}
                       >
-                        <span className="truncate">{option.label}</span>
+                        <span className="whitespace-normal leading-snug">{option.label}</span>
                         {selected && <Check className="h-4 w-4 shrink-0 text-primary-700" />}
                       </button>
                     );

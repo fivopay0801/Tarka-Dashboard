@@ -4,6 +4,11 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Banknote, CheckCircle2, ClipboardList, Coins, Download, FileSpreadsheet, FileText, Search, UserCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import {
+  BulkGoldLoanPayModal,
+  isLoanPayable,
+  type BulkLoanActionMode,
+} from "@/components/loans/BulkGoldLoanPayModal";
 import { Badge, Breadcrumbs, Button, Card, Input, PageLoader, Table, Tabs, useToast } from "@/components/ui";
 import type { TableColumn } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
@@ -25,6 +30,9 @@ export default function GoldLoanCollectionsPage() {
   const [filterMode, setFilterMode] = useState<"ALL" | "OVERDUE" | "REGULAR">("ALL");
   const [cashierFilter, setCashierFilter] = useState<string>("ME");
   const [activeTab, setActiveTab] = useState<"queue" | "history">("queue");
+  const [selectedLoanIds, setSelectedLoanIds] = useState<string[]>([]);
+  const [bulkPayModalOpen, setBulkPayModalOpen] = useState(false);
+  const [bulkPayDefaultMode, setBulkPayDefaultMode] = useState<BulkLoanActionMode>("interest_only");
 
   const isDirectorOrManager = user?.role === "admin" || user?.role === "branch_manager";
 
@@ -136,6 +144,29 @@ export default function GoldLoanCollectionsPage() {
   const overdueCount = assignedLoans.filter((l) => l.status === "Overdue").length;
   const totalInterestDue = assignedLoans.reduce((s, l) => s + (l.monthlyInterestDue || 0), 0);
 
+  const payableQueueLoans = filtered.filter(isLoanPayable);
+  const selectedQueueLoans = filtered.filter(
+    (l) => selectedLoanIds.includes(l.id) && isLoanPayable(l)
+  );
+  const allQueueSelected =
+    payableQueueLoans.length > 0 &&
+    payableQueueLoans.every((l) => selectedLoanIds.includes(l.id));
+
+  const toggleQueueSelection = (loanId: string) => {
+    setSelectedLoanIds((prev) =>
+      prev.includes(loanId) ? prev.filter((id) => id !== loanId) : [...prev, loanId]
+    );
+  };
+
+  const toggleAllQueue = () => {
+    const ids = payableQueueLoans.map((l) => l.id);
+    if (allQueueSelected) {
+      setSelectedLoanIds((prev) => prev.filter((id) => !ids.includes(id)));
+    } else {
+      setSelectedLoanIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
   const handleExport = async (format: "pdf" | "excel" | "csv") => {
     const isHistory = activeTab === "history";
     const list = isHistory ? historyLoans : filtered;
@@ -173,6 +204,38 @@ export default function GoldLoanCollectionsPage() {
   };
 
   const columns: TableColumn<GoldLoanRecord>[] = [
+    ...(activeTab === "queue"
+      ? [
+          {
+            key: "_select",
+            width: "40px",
+            header: (
+              <input
+                type="checkbox"
+                aria-label="Select all payable loans"
+                checked={allQueueSelected}
+                disabled={payableQueueLoans.length === 0}
+                onChange={toggleAllQueue}
+                className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-500 cursor-pointer disabled:opacity-40"
+              />
+            ),
+            render: (_: unknown, row: GoldLoanRecord) => {
+              const payable = isLoanPayable(row);
+              return (
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${row.loanNo}`}
+                  checked={selectedLoanIds.includes(row.id)}
+                  disabled={!payable}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={() => toggleQueueSelection(row.id)}
+                  className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-500 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                />
+              );
+            },
+          } satisfies TableColumn<GoldLoanRecord>,
+        ]
+      : []),
     {
       key: "loanNo",
       header: t("goldLoans.colLoanKhata", "Loan / Khata No"),
@@ -439,7 +502,61 @@ export default function GoldLoanCollectionsPage() {
                   label: "Pending Queue",
                   badge: filtered.length,
                   content: (
-                    <div className="pt-2">
+                    <div className="pt-2 space-y-3">
+                      {selectedQueueLoans.length > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary-200 bg-primary-50/70 px-4 py-3">
+                          <div className="text-xs">
+                            <p className="font-extrabold text-primary-900">
+                              {selectedQueueLoans.length} {selectedQueueLoans.length === 1 ? "loan" : "loans"} selected
+                            </p>
+                            <p className="text-primary-700 mt-0.5">
+                              Est. Monthly Interest:{" "}
+                              <strong>
+                                {formatINR(
+                                  selectedQueueLoans.reduce((s, l) => s + (l.monthlyInterestDue || 0), 0)
+                                )}
+                              </strong>{" "}
+                              • Principal:{" "}
+                              <strong>
+                                {formatINR(
+                                  selectedQueueLoans.reduce((s, l) => s + (l.outstandingPrincipal || 0), 0)
+                                )}
+                              </strong>
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              size="sm"
+                              icon={<Banknote className="h-3.5 w-3.5" />}
+                              onClick={() => {
+                                setBulkPayDefaultMode("interest_only");
+                                setBulkPayModalOpen(true);
+                              }}
+                            >
+                              Collect Interest ({selectedQueueLoans.length})
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                              icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                              onClick={() => {
+                                setBulkPayDefaultMode("foreclose");
+                                setBulkPayModalOpen(true);
+                              }}
+                            >
+                              Foreclose ({selectedQueueLoans.length})
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setSelectedLoanIds([])}
+                            >
+                              Clear
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                       <Table
                         data={filtered}
                         columns={columns}
@@ -466,6 +583,18 @@ export default function GoldLoanCollectionsPage() {
             />
           )}
         </Card>
+
+        <BulkGoldLoanPayModal
+          isOpen={bulkPayModalOpen}
+          onClose={() => setBulkPayModalOpen(false)}
+          loans={selectedQueueLoans}
+          defaultMode={bulkPayDefaultMode}
+          onCompleted={async () => {
+            setSelectedLoanIds([]);
+            const loansRes = await tarkaApi.getGoldLoans();
+            setLoans(loansRes.map(mapBackendGoldLoan));
+          }}
+        />
       </div>
     </DashboardLayout>
   );

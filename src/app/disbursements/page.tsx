@@ -758,33 +758,36 @@ export default function LoanDisbursementPage() {
 
               {/* Processing Fee Mode & Editable Fee */}
               <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3.5 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                  <Select
-                    label="Processing Fee Collection Mode"
-                    value={recordForm.processingFeeMode}
-                    onChange={(e) => {
-                      const nextMode = e.target.value as
-                        | "deducted"
-                        | "cash_separate"
-                        | "upi_separate"
-                        | "bank_separate";
-                      const nextNet =
-                        nextMode !== "deducted"
-                          ? selectedLoan.sanctionedAmount
-                          : Math.max(1, selectedLoan.sanctionedAmount - feeAmountNum);
-                      setRecordForm((prev) => ({
-                        ...prev,
-                        processingFeeMode: nextMode,
-                        disbursedAmount: String(nextNet),
-                      }));
-                    }}
-                    options={[
-                      { label: "Deduct from Disbursement", value: "deducted" },
-                      { label: "Collect Separately in Cash (Full Loan Disbursed)", value: "cash_separate" },
-                      { label: "Collect Separately via UPI (Full Loan Disbursed)", value: "upi_separate" },
-                      { label: "Collect Separately via Bank Transfer (Full Loan Disbursed)", value: "bank_separate" },
-                    ]}
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <div className="sm:col-span-2">
+                    <Select
+                      label="Processing Fee Collection Mode"
+                      searchable={false}
+                      value={recordForm.processingFeeMode}
+                      onChange={(e) => {
+                        const nextMode = e.target.value as
+                          | "deducted"
+                          | "cash_separate"
+                          | "upi_separate"
+                          | "bank_separate";
+                        const nextNet =
+                          nextMode !== "deducted"
+                            ? selectedLoan.sanctionedAmount
+                            : Math.max(1, selectedLoan.sanctionedAmount - feeAmountNum);
+                        setRecordForm((prev) => ({
+                          ...prev,
+                          processingFeeMode: nextMode,
+                          disbursedAmount: String(nextNet),
+                        }));
+                      }}
+                      options={[
+                        { label: "Deduct from Disbursement", value: "deducted" },
+                        { label: "Separate — Cash (Full Loan Disbursed)", value: "cash_separate" },
+                        { label: "Separate — UPI (Full Loan Disbursed)", value: "upi_separate" },
+                        { label: "Separate — Bank Transfer (Full Loan Disbursed)", value: "bank_separate" },
+                      ]}
+                    />
+                  </div>
                   <Input
                     label="Processing Fee (₹, Editable)"
                     type="number"

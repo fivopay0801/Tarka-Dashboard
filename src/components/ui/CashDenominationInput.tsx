@@ -5,10 +5,9 @@ import { Banknote, CheckCircle2, RotateCcw } from "lucide-react";
 import { formatINR } from "@/lib/utils";
 import type { CashDenominationsPayload } from "@/types";
 
-export const INR_DENOMINATIONS = [2000, 500, 200, 100, 50, 20, 10, 5, 2, 1] as const;
+export const INR_DENOMINATIONS = [500, 200, 100, 50, 20, 10, 5, 2, 1] as const;
 
 const DENOM_LABELS: Record<number, string> = {
-  2000: "₹2,000 Note",
   500: "₹500 Note",
   200: "₹200 Note",
   100: "₹100 Note",

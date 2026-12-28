@@ -3,8 +3,13 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Coins, Eye, Pencil, Plus, RefreshCw, Search, ShieldAlert, UserCheck } from "lucide-react";
+import { AlertTriangle, Banknote, CheckCircle2, Coins, Eye, Pencil, Plus, RefreshCw, Search, ShieldAlert, UserCheck } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import {
+  BulkGoldLoanPayModal,
+  isLoanPayable,
+  type BulkLoanActionMode,
+} from "@/components/loans/BulkGoldLoanPayModal";
 import { EmiPaymentRequestsPanel } from "@/components/loans/EmiPaymentRequestsPanel";
 import {
   Badge,
@@ -62,6 +67,9 @@ export default function GoldLoansPage() {
   const [assignNote, setAssignNote] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [isAssigning, setIsAssigning] = useState(false);
+  const [selectedLoanIds, setSelectedLoanIds] = useState<string[]>([]);
+  const [bulkPayModalOpen, setBulkPayModalOpen] = useState(false);
+  const [bulkPayDefaultMode, setBulkPayDefaultMode] = useState<BulkLoanActionMode>("interest_only");
   const [rates, setRates] = useState({
     rate22KPerGram: 0,
     rate20KPerGram: 0,
@@ -249,7 +257,56 @@ export default function GoldLoansPage() {
     return matchesSearch && matchesAssignment;
   });
 
+  const payableFilteredLoans = filtered.filter(isLoanPayable);
+  const selectedLoans = loans.filter((l) => selectedLoanIds.includes(l.id) && isLoanPayable(l));
+  const allFilteredSelected =
+    payableFilteredLoans.length > 0 &&
+    payableFilteredLoans.every((l) => selectedLoanIds.includes(l.id));
+
+  const toggleLoanSelection = (loanId: string) => {
+    setSelectedLoanIds((prev) =>
+      prev.includes(loanId) ? prev.filter((id) => id !== loanId) : [...prev, loanId]
+    );
+  };
+
+  const toggleAllFiltered = () => {
+    const filteredIds = payableFilteredLoans.map((l) => l.id);
+    if (allFilteredSelected) {
+      setSelectedLoanIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
+    } else {
+      setSelectedLoanIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  };
+
   const columns: TableColumn<GoldLoanRecord>[] = [
+    {
+      key: "_select",
+      width: "40px",
+      header: (
+        <input
+          type="checkbox"
+          aria-label="Select all payable loans"
+          checked={allFilteredSelected}
+          disabled={payableFilteredLoans.length === 0}
+          onChange={toggleAllFiltered}
+          className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-500 cursor-pointer disabled:opacity-40"
+        />
+      ),
+      render: (_, row) => {
+        const payable = isLoanPayable(row);
+        return (
+          <input
+            type="checkbox"
+            aria-label={`Select ${row.loanNo}`}
+            checked={selectedLoanIds.includes(row.id)}
+            disabled={!payable}
+            onClick={(e) => e.stopPropagation()}
+            onChange={() => toggleLoanSelection(row.id)}
+            className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-500 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+          />
+        );
+      },
+    },
     {
       key: "loanNo",
       header: t("goldLoans.colLoanKhata", "Loan / Khata No"),
@@ -619,6 +676,61 @@ export default function GoldLoansPage() {
           </div>
         </Card>
 
+        {selectedLoans.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary-200 bg-primary-50/80 px-4 py-3 shadow-xs">
+            <div className="text-xs">
+              <p className="font-extrabold text-primary-900">
+                {selectedLoans.length} {selectedLoans.length === 1 ? "loan" : "loans"} selected
+              </p>
+              <p className="text-primary-700 mt-0.5">
+                Est. Monthly Interest:{" "}
+                <strong>
+                  {formatINR(
+                    selectedLoans.reduce((s, l) => s + (l.monthlyInterestDue || 0), 0)
+                  )}
+                </strong>{" "}
+                • Principal:{" "}
+                <strong>
+                  {formatINR(
+                    selectedLoans.reduce((s, l) => s + (l.outstandingPrincipal || 0), 0)
+                  )}
+                </strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                icon={<Banknote className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  setBulkPayDefaultMode("interest_only");
+                  setBulkPayModalOpen(true);
+                }}
+              >
+                Collect Interest ({selectedLoans.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                icon={<CheckCircle2 className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  setBulkPayDefaultMode("foreclose");
+                  setBulkPayModalOpen(true);
+                }}
+              >
+                Foreclose ({selectedLoans.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSelectedLoanIds([])}
+              >
+                Clear
+              </Button>
+            </div>
+          </div>
+        )}
+
         <Table data={filtered} columns={columns} onRowClick={(row) => router.push(`/gold-loans/${row.id}`)} />
 
         {/* Edit Today's Gold Rate Modal */}
@@ -802,6 +914,17 @@ export default function GoldLoansPage() {
             />
           </div>
         </Modal>
+
+        <BulkGoldLoanPayModal
+          isOpen={bulkPayModalOpen}
+          onClose={() => setBulkPayModalOpen(false)}
+          loans={selectedLoans}
+          defaultMode={bulkPayDefaultMode}
+          onCompleted={async () => {
+            setSelectedLoanIds([]);
+            await refreshGoldLoansAndRequests();
+          }}
+        />
       </div>
     </DashboardLayout>
   );

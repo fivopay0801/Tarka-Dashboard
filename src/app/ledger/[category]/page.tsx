@@ -520,7 +520,9 @@ export default function LedgerCategoryDetailPage() {
       icon: <ArrowUpRight className="h-4 w-4" />,
     },
     {
-      label: t("ledger.bookDifference", "Book Difference"),
+      label: isDenominationsBook
+        ? t("ledger.cashInDrawer", "Cash in Drawer")
+        : t("ledger.netBalance", "Net Cash Balance"),
       value: formatINR(
         Math.abs(
           isDenominationsBook
@@ -532,8 +534,12 @@ export default function LedgerCategoryDetailPage() {
         (isDenominationsBook
           ? INR_DENOMINATIONS.reduce((sum, d) => sum + d * drawerTotals[d].netCount, 0)
           : categoryTotals.netBalance) >= 0
-          ? t("ledger.moreMoneyIn", "More money in")
-          : t("ledger.moreMoneyOut", "More money out")
+          ? isDenominationsBook
+            ? t("ledger.cashAvailableInHand", "Available cash in drawer")
+            : t("ledger.netInflow", "Net inflow")
+          : isDenominationsBook
+            ? t("ledger.cashDeficitInDrawer", "Drawer payout excess")
+            : t("ledger.netOutflow", "Net outflow")
       } • ${dateRangeLabel}`,
       cardClass: "bg-linear-to-br from-blue-50 via-white to-blue-50/60 border-blue-200/80",
       iconClass: "bg-blue-100 text-primary-700",
@@ -752,7 +758,7 @@ export default function LedgerCategoryDetailPage() {
                 </div>
               </div>
               <Badge variant="success">
-                {t("ledger.netCashDrawer", "Net Cash Drawer:")}{" "}
+                {t("ledger.netCashDrawer", "Available Cash in Drawer:")}{" "}
                 {formatINR(
                   INR_DENOMINATIONS.reduce((sum, d) => sum + d * drawerTotals[d].netCount, 0)
                 )}
@@ -766,16 +772,16 @@ export default function LedgerCategoryDetailPage() {
                       {t("ledger.colDenomination", "Denomination")}
                     </th>
                     <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-emerald-800">
-                      {t("ledger.colInCount", "In (Count)")}
+                      {t("ledger.colInCount", "Cash In (Notes Received)")}
                     </th>
                     <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-amber-800">
-                      {t("ledger.colOutCount", "Out (Count)")}
+                      {t("ledger.colOutCount", "Cash Out (Notes Paid)")}
                     </th>
                     <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-primary-800">
-                      {t("ledger.colNetCount", "Net (Count)")}
+                      {t("ledger.colNetCount", "In Drawer (Notes Left)")}
                     </th>
                     <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold">
-                      {t("ledger.colNetValue", "Net Value (₹)")}
+                      {t("ledger.colNetValue", "Drawer Value (Calculation)")}
                     </th>
                   </tr>
                 </thead>
@@ -798,7 +804,16 @@ export default function LedgerCategoryDetailPage() {
                           {s.netCount}
                         </td>
                         <td className="border border-neutral-200 px-3 py-2 text-right font-bold text-neutral-900 tabular-nums">
-                          {formatINR(netValue)}
+                          {s.netCount !== 0 ? (
+                            <div className="flex items-center justify-end gap-2">
+                              <span className="text-[11px] font-medium text-neutral-500">
+                                {d} × {s.netCount} =
+                              </span>
+                              <span>{formatINR(netValue)}</span>
+                            </div>
+                          ) : (
+                            formatINR(netValue)
+                          )}
                         </td>
                       </tr>
                     );

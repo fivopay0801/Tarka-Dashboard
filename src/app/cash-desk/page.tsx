@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDownLeft,
@@ -21,7 +21,9 @@ import {
   Breadcrumbs,
   Button,
   CashDenominationInput,
+  computeDenominationsTotal,
   createEmptyDenominations,
+  INR_DENOMINATIONS,
   Input,
   PageLoader,
   useToast,
@@ -40,6 +42,20 @@ import type { CashDenominationsPayload } from "@/types";
 
 const cardClass =
   "rounded-2xl border border-neutral-200/80 bg-white p-5 shadow-xs";
+
+function normalizeClosingDenominations(
+  payload?: CashDenominationsPayload | null
+): CashDenominationsPayload | null {
+  if (!payload?.notes) return null;
+  const notes: Record<string, number> = {};
+  for (const d of INR_DENOMINATIONS) {
+    notes[String(d)] = Math.max(0, Math.floor(Number(payload.notes[String(d)] || 0)));
+  }
+  return {
+    notes,
+    total: computeDenominationsTotal(notes),
+  };
+}
 
 export default function CashDeskPage() {
   const { user, can, isBackendSession } = useAuth();
@@ -61,6 +77,8 @@ export default function CashDeskPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<"session" | "denominations" | "activity" | "history">("session");
+  const autoOpeningRef = useRef(false);
+  const autoOpenAttemptedKeyRef = useRef<string | null>(null);
 
   const canOpenDesk = can("cash_desk:open");
   const canCloseDesk = can("cash_desk:close");
@@ -73,7 +91,56 @@ export default function CashDeskPage() {
     }
     setLoading(true);
     try {
-      setDesk(await tarkaApi.getCashDesk(requestedBranch));
+      const state = await tarkaApi.getCashDesk(requestedBranch);
+      const prevDenominations = normalizeClosingDenominations(
+        state.previous_closed_session?.closing_cash_denominations
+      );
+      const attemptKey = `${state.branch}:${state.business_date}`;
+
+      if (!state.session && canOpenDesk && prevDenominations) {
+        if (autoOpeningRef.current) {
+          return;
+        }
+        if (autoOpenAttemptedKeyRef.current !== attemptKey) {
+          autoOpeningRef.current = true;
+          autoOpenAttemptedKeyRef.current = attemptKey;
+          try {
+            const openedState = await tarkaApi.openCashDesk({
+              branch: requestedBranch,
+              opening_cash_denominations: prevDenominations,
+            });
+            setDesk(openedState);
+            setOpeningCount(createEmptyDenominations());
+            setOpeningReason("");
+            addToast({
+              type: "success",
+              message: t(
+                "cashDesk.autoOpenedWithPrevClose",
+                "Cash Desk automatically opened with previous closing denominations"
+              ),
+            });
+            return;
+          } catch (openError) {
+            setDesk(state);
+            setOpeningCount(prevDenominations);
+            addToast({
+              type: "error",
+              message:
+                openError instanceof Error
+                  ? openError.message
+                  : "Could not automatically open Cash Desk",
+            });
+            return;
+          } finally {
+            autoOpeningRef.current = false;
+          }
+        }
+      }
+
+      setDesk(state);
+      if (!state.session && prevDenominations) {
+        setOpeningCount(prevDenominations);
+      }
     } catch (error) {
       addToast({
         type: "error",
@@ -82,7 +149,7 @@ export default function CashDeskPage() {
     } finally {
       setLoading(false);
     }
-  }, [addToast, isBackendSession, requestedBranch]);
+  }, [addToast, canOpenDesk, isBackendSession, requestedBranch, t]);
 
   useEffect(() => {
     void loadDesk();
@@ -618,7 +685,16 @@ export default function CashDeskPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {(desk?.denomination_summary.denominations || []).map((denomination) => {
+                        {(desk?.denomination_summary.denominations || [])
+                          .filter((d) => {
+                            if (d !== 2000) return true;
+                            const k = String(d);
+                            const op = Number(session?.opening_cash_denominations?.notes?.[k] || 0);
+                            const inc = desk?.denomination_summary.in_counts[k] || 0;
+                            const out = desk?.denomination_summary.out_counts[k] || 0;
+                            return op !== 0 || inc !== 0 || out !== 0;
+                          })
+                          .map((denomination) => {
                           const key = String(denomination);
                           const opening = Number(
                             session?.opening_cash_denominations?.notes?.[key] || 0
