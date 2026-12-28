@@ -521,15 +521,29 @@ export default function GoldLoanDetailPage() {
               }
             : prev
         );
-        setPaymentMode(liveInterest > 0 ? "only_interest" : "interest_plus_principal");
-        setPrincipalInput(
-          String(
-            Math.min(
-              Number(summary.min_principal_payment || loan?.minPrincipalRule || 500),
-              Number(summary.outstanding_principal || outstandingPrincipal || 500)
+        const assignedAmt = Number(rawLoan?.assigned_collection_amount || 0);
+        if (assignedAmt > 0) {
+          if (assignedAmt > liveInterest) {
+            const partPrincipal = Math.min(
+              Math.round(assignedAmt - liveInterest),
+              Number(summary.outstanding_principal || outstandingPrincipal || 0)
+            );
+            setPaymentMode("interest_plus_principal");
+            setPrincipalInput(String(Math.max(0, partPrincipal)));
+          } else {
+            setPaymentMode("only_interest");
+          }
+        } else {
+          setPaymentMode(liveInterest > 0 ? "only_interest" : "interest_plus_principal");
+          setPrincipalInput(
+            String(
+              Math.min(
+                Number(summary.min_principal_payment || loan?.minPrincipalRule || 500),
+                Number(summary.outstanding_principal || outstandingPrincipal || 500)
+              )
             )
-          )
-        );
+          );
+        }
         setLoan((prev) =>
           prev
             ? {

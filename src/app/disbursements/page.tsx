@@ -8,6 +8,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Pencil,
   Search,
 } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
@@ -56,6 +57,7 @@ const RECORD_MODES: DisbursementMethod[] = [
   "RTGS",
   "UPI",
   "Cash",
+  "Cash + Online",
 ];
 
 export default function LoanDisbursementPage() {
@@ -70,6 +72,9 @@ export default function LoanDisbursementPage() {
   const [receiptLoan, setReceiptLoan] = useState<LoanDisbursementRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [editTxnTarget, setEditTxnTarget] = useState<LoanDisbursementRecord | null>(null);
+  const [editTxnDraft, setEditTxnDraft] = useState("");
+  const [isSavingTxn, setIsSavingTxn] = useState(false);
 
   const [recordForm, setRecordForm] = useState({
     paidToName: "",
@@ -77,6 +82,9 @@ export default function LoanDisbursementPage() {
     processingFee: "0",
     processingFeeMode: "deducted" as "deducted" | "cash_separate" | "upi_separate" | "bank_separate",
     paymentMode: "Bank Transfer" as DisbursementMethod,
+    cashAmount: "",
+    onlineAmount: "",
+    onlineMode: "Bank Transfer" as "Bank Transfer" | "UPI",
     transactionId: "",
     remarks: "",
   });
@@ -90,19 +98,33 @@ export default function LoanDisbursementPage() {
     createEmptyPaymentDetails
   );
 
-  const normalizedModeForDetails: PaymentMode =
-    recordForm.paymentMode === "Cash" ||
-    recordForm.paymentMode === "UPI" ||
-    recordForm.paymentMode === "Cheque"
+  const isSplitMode = recordForm.paymentMode === "Cash + Online";
+  const normalizedModeForDetails: PaymentMode = isSplitMode
+    ? recordForm.onlineMode
+    : recordForm.paymentMode === "Cash" ||
+        recordForm.paymentMode === "UPI" ||
+        recordForm.paymentMode === "Cheque"
       ? recordForm.paymentMode
       : "Bank Transfer";
+
+  const splitCashNum = Math.max(0, Math.round(Number(recordForm.cashAmount) || 0));
+  const splitOnlineNum = Math.max(0, Math.round(Number(recordForm.onlineAmount) || 0));
 
   const isDisbPaymentValid = (() => {
     const amt = Math.round(Number(recordForm.disbursedAmount) || 0);
     if (recordForm.paymentMode === "Cash") {
       return amt > 0 && cashDenominations.total === amt;
     }
-    return Boolean(recordForm.transactionId.trim());
+    if (isSplitMode) {
+      return (
+        amt > 0 &&
+        splitCashNum > 0 &&
+        splitOnlineNum > 0 &&
+        splitCashNum + splitOnlineNum === amt &&
+        cashDenominations.total === splitCashNum
+      );
+    }
+    return amt > 0;
   })();
 
   const feeAmountNum = Math.max(0, Math.round(Number(recordForm.processingFee) || 0));
@@ -152,6 +174,9 @@ export default function LoanDisbursementPage() {
       processingFee: String(loan.processingFee || 0),
       processingFeeMode: "deducted",
       paymentMode: "Bank Transfer",
+      cashAmount: "",
+      onlineAmount: "",
+      onlineMode: "Bank Transfer",
       transactionId: "",
       remarks: "",
     });
@@ -179,10 +204,6 @@ export default function LoanDisbursementPage() {
       });
       return;
     }
-    if (recordForm.paymentMode !== "Cash" && !txnId) {
-      addToast({ type: "error", message: "Please enter Transaction ID / Reference No" });
-      return;
-    }
 
     if (isBackendSession) {
       if (!isDisbPaymentValid) {
@@ -191,7 +212,9 @@ export default function LoanDisbursementPage() {
           message:
             recordForm.paymentMode === "Cash"
               ? `Cash denominations total (${formatINR(cashDenominations.total)}) must match disbursed amount (${formatINR(amountNum)})`
-              : `Please complete all required ${recordForm.paymentMode} payment details`,
+              : isSplitMode
+                ? `Split amounts (Cash ${formatINR(splitCashNum)} + Online ${formatINR(splitOnlineNum)}) must equal ${formatINR(amountNum)} and cash denominations (${formatINR(cashDenominations.total)}) must match Cash amount`
+                : `Please complete all required ${recordForm.paymentMode} payment details`,
         });
         return;
       }
@@ -265,9 +288,13 @@ export default function LoanDisbursementPage() {
               ? feeCashDenominations
               : undefined,
           payment_mode: recordForm.paymentMode,
+          cash_amount: isSplitMode ? splitCashNum : undefined,
+          online_amount: isSplitMode ? splitOnlineNum : undefined,
+          online_mode: isSplitMode ? recordForm.onlineMode : undefined,
           transaction_id: txnId || undefined,
           remarks: recordForm.remarks.trim() || undefined,
-          cash_denominations: recordForm.paymentMode === "Cash" ? cashDenominations : undefined,
+          cash_denominations:
+            recordForm.paymentMode === "Cash" || isSplitMode ? cashDenominations : undefined,
           payment_details: mergedDetails,
         });
         const mapped = mapBackendDisbursement(savedItem);
@@ -279,7 +306,7 @@ export default function LoanDisbursementPage() {
         setReceiptLoan(mapped);
         addToast({
           type: "success",
-          message: `Recorded ${formatINR(amountNum)} paid to ${paidTo} (Txn: ${txnId})`,
+          message: `Recorded ${formatINR(amountNum)} paid to ${paidTo}${txnId ? ` (Txn: ${txnId})` : ""}`,
         });
       } catch (err) {
         addToast({
@@ -466,9 +493,25 @@ export default function LoanDisbursementPage() {
       key: "utrReference",
       header: t("disbursements.colTransactionId", "Transaction ID"),
       render: (_, row) => (
-        <div className="text-xs">
-          <p className="font-mono font-bold text-primary-700">{row.utrReference || "-"}</p>
-          {row.remarks && <p className="text-[11px] text-neutral-500 truncate max-w-44">{row.remarks}</p>}
+        <div className="flex items-center gap-2 text-xs">
+          <div>
+            <p className="font-mono font-bold text-primary-700">{row.utrReference || "—"}</p>
+            {row.remarks && <p className="text-[11px] text-neutral-500 truncate max-w-44">{row.remarks}</p>}
+          </div>
+          {isBackendSession && row.disbursementId && (
+            <button
+              type="button"
+              title="Edit Transaction ID"
+              aria-label={`Edit Transaction ID for ${row.loanNo}`}
+              onClick={() => {
+                setEditTxnTarget(row);
+                setEditTxnDraft(row.utrReference || "");
+              }}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100 hover:text-primary-700 cursor-pointer"
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
+          )}
         </div>
       ),
     },
@@ -713,7 +756,6 @@ export default function LoanDisbursementPage() {
                 disabled={
                   isSaving ||
                   !recordForm.paidToName.trim() ||
-                  (recordForm.paymentMode !== "Cash" && !recordForm.transactionId.trim()) ||
                   (Number(recordForm.disbursedAmount) || 0) <= 0 ||
                   !isDisbPaymentValid ||
                   !isFeeDenomsValid
@@ -841,19 +883,103 @@ export default function LoanDisbursementPage() {
                 <Select
                   label="Payment Mode *"
                   value={recordForm.paymentMode}
-                  onChange={(e) =>
-                    setRecordForm({ ...recordForm, paymentMode: e.target.value as DisbursementMethod })
-                  }
+                  onChange={(e) => {
+                    const nextMode = e.target.value as DisbursementMethod;
+                    const totalAmt = Math.max(0, Math.round(Number(recordForm.disbursedAmount) || 0));
+                    setRecordForm((prev) => ({
+                      ...prev,
+                      paymentMode: nextMode,
+                      cashAmount: nextMode === "Cash + Online" ? prev.cashAmount || "" : "",
+                      onlineAmount:
+                        nextMode === "Cash + Online"
+                          ? prev.onlineAmount || (totalAmt > 0 ? String(totalAmt) : "")
+                          : "",
+                    }));
+                  }}
                   options={RECORD_MODES.map((m) => ({ label: m, value: m }))}
                 />
               </div>
 
+              {isSplitMode && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 space-y-3">
+                  <p className="text-xs font-bold text-primary-900">
+                    Split Disbursement (Cash + Online) — Total {formatINR(Number(recordForm.disbursedAmount) || 0)}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <Input
+                      label="Cash Amount (₹) *"
+                      type="number"
+                      min="1"
+                      max={Math.max(1, (Number(recordForm.disbursedAmount) || 1) - 1)}
+                      value={recordForm.cashAmount}
+                      onChange={(e) => {
+                        const cashVal = e.target.value;
+                        const totalAmt = Math.max(0, Math.round(Number(recordForm.disbursedAmount) || 0));
+                        const cashNum = Math.max(0, Math.round(Number(cashVal) || 0));
+                        const rem = Math.max(0, totalAmt - cashNum);
+                        setRecordForm((prev) => ({
+                          ...prev,
+                          cashAmount: cashVal,
+                          onlineAmount: cashVal ? String(rem) : "",
+                        }));
+                      }}
+                      placeholder="e.g. 30000"
+                      required
+                    />
+                    <Input
+                      label="Online Amount (₹) *"
+                      type="number"
+                      min="1"
+                      max={Math.max(1, (Number(recordForm.disbursedAmount) || 1) - 1)}
+                      value={recordForm.onlineAmount}
+                      onChange={(e) => {
+                        const onlineVal = e.target.value;
+                        const totalAmt = Math.max(0, Math.round(Number(recordForm.disbursedAmount) || 0));
+                        const onlineNum = Math.max(0, Math.round(Number(onlineVal) || 0));
+                        const rem = Math.max(0, totalAmt - onlineNum);
+                        setRecordForm((prev) => ({
+                          ...prev,
+                          onlineAmount: onlineVal,
+                          cashAmount: onlineVal ? String(rem) : "",
+                        }));
+                      }}
+                      placeholder="e.g. 50000"
+                      required
+                    />
+                    <Select
+                      label="Online Mode *"
+                      searchable={false}
+                      value={recordForm.onlineMode}
+                      onChange={(e) =>
+                        setRecordForm((prev) => ({
+                          ...prev,
+                          onlineMode: e.target.value as "Bank Transfer" | "UPI",
+                        }))
+                      }
+                      options={[
+                        { label: "Bank Transfer", value: "Bank Transfer" },
+                        { label: "UPI", value: "UPI" },
+                      ]}
+                    />
+                  </div>
+                  {splitCashNum > 0 && (
+                    <CashDenominationInput
+                      value={cashDenominations}
+                      onChange={setCashDenominations}
+                      targetAmount={splitCashNum}
+                      direction="out"
+                      heading="Cash Part Denominations"
+                      helperText={`Count notes for the ${formatINR(splitCashNum)} cash disbursement.`}
+                    />
+                  )}
+                </div>
+              )}
+
               <Input
-                label={recordForm.paymentMode === "Cash" ? "Transaction ID / Reference (Optional for Cash)" : "Transaction ID / UTR / Voucher Reference *"}
-                placeholder={recordForm.paymentMode === "Cash" ? "Optional for cash payments" : "e.g. UTR123456789 or voucher reference"}
+                label="Transaction ID / UTR / Voucher Reference (Optional)"
+                placeholder="e.g. UTR123456789 or voucher reference (can be added/edited later)"
                 value={recordForm.transactionId}
                 onChange={(e) => setRecordForm({ ...recordForm, transactionId: e.target.value })}
-                required={recordForm.paymentMode !== "Cash"}
               />
 
               <Input
@@ -863,16 +989,30 @@ export default function LoanDisbursementPage() {
                 onChange={(e) => setRecordForm({ ...recordForm, remarks: e.target.value })}
               />
 
-              <PaymentModeDetailsInput
-                mode={normalizedModeForDetails}
-                value={paymentDetails}
-                onChange={setPaymentDetails}
-                cashDenominations={cashDenominations}
-                onCashDenominationsChange={setCashDenominations}
-                targetAmount={Number(recordForm.disbursedAmount) || 0}
-                direction="out"
-                hideTransactionId
-              />
+              {!isSplitMode && (
+                <PaymentModeDetailsInput
+                  mode={normalizedModeForDetails}
+                  value={paymentDetails}
+                  onChange={setPaymentDetails}
+                  cashDenominations={cashDenominations}
+                  onCashDenominationsChange={setCashDenominations}
+                  targetAmount={Number(recordForm.disbursedAmount) || 0}
+                  direction="out"
+                  hideTransactionId
+                />
+              )}
+              {isSplitMode && (
+                <PaymentModeDetailsInput
+                  mode={recordForm.onlineMode}
+                  value={paymentDetails}
+                  onChange={setPaymentDetails}
+                  cashDenominations={cashDenominations}
+                  onCashDenominationsChange={setCashDenominations}
+                  targetAmount={splitOnlineNum}
+                  direction="out"
+                  hideTransactionId
+                />
+              )}
             </form>
           )}
         </Modal>
@@ -923,11 +1063,71 @@ export default function LoanDisbursementPage() {
                 </div>
                 <div className="p-2.5 rounded-xl bg-neutral-50 border border-border-light">
                   <dt className="text-neutral-500">Transaction ID</dt>
-                  <dd className="font-mono font-bold text-primary-700 mt-0.5">{receiptLoan.utrReference}</dd>
+                  <dd className="font-mono font-bold text-primary-700 mt-0.5">{receiptLoan.utrReference || "—"}</dd>
                 </div>
               </dl>
             </div>
           )}
+        </Modal>
+
+        {/* Edit Transaction ID Only Modal (Cashier) */}
+        <Modal
+          isOpen={Boolean(editTxnTarget)}
+          onClose={() => {
+            if (!isSavingTxn) setEditTxnTarget(null);
+          }}
+          title={editTxnTarget ? `Edit Transaction ID — ${editTxnTarget.loanNo}` : "Edit Transaction ID"}
+          subtitle={
+            editTxnTarget
+              ? `${editTxnTarget.memberName} • ${formatINR(editTxnTarget.disbursedAmount ?? editTxnTarget.netDisbursementAmount)}`
+              : ""
+          }
+          size="sm"
+          footer={
+            <>
+              <Button variant="outline" disabled={isSavingTxn} onClick={() => setEditTxnTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                loading={isSavingTxn}
+                onClick={async () => {
+                  if (!editTxnTarget?.disbursementId || isSavingTxn) return;
+                  setIsSavingTxn(true);
+                  try {
+                    const updated = await tarkaApi.updateDisbursementTransactionId(
+                      editTxnTarget.disbursementId,
+                      editTxnDraft.trim()
+                    );
+                    const mapped = mapBackendDisbursement(updated);
+                    setRecords((prev) => prev.map((r) => (r.id === mapped.id ? mapped : r)));
+                    setEditTxnTarget(null);
+                    addToast({ type: "success", message: "Transaction ID updated" });
+                  } catch (err) {
+                    addToast({
+                      type: "error",
+                      message: err instanceof Error ? err.message : "Failed to update Transaction ID",
+                    });
+                  } finally {
+                    setIsSavingTxn(false);
+                  }
+                }}
+              >
+                Save Transaction ID
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <Input
+              label="Transaction ID / UTR / Voucher Reference"
+              placeholder="e.g. UTR123456789 or voucher reference"
+              value={editTxnDraft}
+              onChange={(e) => setEditTxnDraft(e.target.value)}
+            />
+            <p className="text-[11px] text-neutral-500">
+              Only the Transaction ID / reference number is updated; amount and payment mode remain unchanged.
+            </p>
+          </div>
         </Modal>
       </div>
     </DashboardLayout>

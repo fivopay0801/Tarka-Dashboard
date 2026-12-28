@@ -65,6 +65,7 @@ export default function GoldLoansPage() {
   const [assignTargets, setAssignTargets] = useState<GoldLoanRecord[]>([]);
   const [assignCashierId, setAssignCashierId] = useState<string>("");
   const [assignNote, setAssignNote] = useState<string>("");
+  const [assignCollectionAmount, setAssignCollectionAmount] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [isAssigning, setIsAssigning] = useState(false);
   const [selectedLoanIds, setSelectedLoanIds] = useState<string[]>([]);
@@ -284,9 +285,13 @@ export default function GoldLoansPage() {
     if (targets.length === 1) {
       setAssignCashierId(targets[0].assignedCashierId ? String(targets[0].assignedCashierId) : "");
       setAssignNote(targets[0].assignmentNote || "");
+      setAssignCollectionAmount(
+        targets[0].assignedCollectionAmount ? String(targets[0].assignedCollectionAmount) : ""
+      );
     } else {
       setAssignCashierId("");
       setAssignNote("");
+      setAssignCollectionAmount("");
     }
     if (cashiers.length === 0) {
       try {
@@ -908,6 +913,10 @@ export default function GoldLoansPage() {
                   try {
                     const cashierIdNum = assignCashierId ? Number(assignCashierId) : null;
                     const notePayload = assignNote.trim() || undefined;
+                    const amountPayload =
+                      cashierIdNum && assignCollectionAmount.trim()
+                        ? Number(assignCollectionAmount)
+                        : null;
                     const updatedMap = new Map<string, GoldLoanRecord>();
                     const failedLoans: string[] = [];
 
@@ -916,6 +925,7 @@ export default function GoldLoansPage() {
                         const updated = await tarkaApi.assignGoldLoanCashier(target.id, {
                           assigned_cashier_id: cashierIdNum,
                           assignment_note: notePayload,
+                          assigned_collection_amount: amountPayload,
                         });
                         const mapped = mapBackendGoldLoan(updated);
                         updatedMap.set(mapped.id, mapped);
@@ -989,6 +999,16 @@ export default function GoldLoansPage() {
                 ))}
               </select>
             </div>
+            <Input
+              label="Cash Collection Amount (₹, Optional)"
+              type="number"
+              min="1"
+              step="1"
+              placeholder="e.g. 5000 (interest or interest + part principal)"
+              value={assignCollectionAmount}
+              onChange={(e) => setAssignCollectionAmount(e.target.value)}
+              helperText="If entered, the cashier will only need to enter cash denominations to collect this amount."
+            />
             <Input
               label="Collection Note (Optional)"
               placeholder="e.g. Follow up for 2 months overdue interest"

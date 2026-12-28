@@ -624,21 +624,23 @@ export default function LedgerCategoryDetailPage() {
           </div>
         </div>
 
-        {/* Clean 3-Card Book Summary */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {summaryCards.map((item) => (
-            <div key={item.label} className={`rounded-2xl border p-5 shadow-xs ${item.cardClass}`}>
-              <div className="flex items-center gap-2.5 mb-2.5">
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${item.iconClass}`}>
-                  {item.icon}
+        {/* Clean 3-Card Book Summary (hidden on Cash Denominations Book) */}
+        {!isDenominationsBook && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {summaryCards.map((item) => (
+              <div key={item.label} className={`rounded-2xl border p-5 shadow-xs ${item.cardClass}`}>
+                <div className="flex items-center gap-2.5 mb-2.5">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${item.iconClass}`}>
+                    {item.icon}
+                  </div>
+                  <p className="text-xs font-bold text-neutral-700">{item.label}</p>
                 </div>
-                <p className="text-xs font-bold text-neutral-700">{item.label}</p>
+                <p className="text-2xl font-extrabold text-neutral-900">{item.value}</p>
+                <p className="text-xs text-neutral-500 mt-1.5">{item.sub}</p>
               </div>
-              <p className="text-2xl font-extrabold text-neutral-900">{item.value}</p>
-              <p className="text-xs text-neutral-500 mt-1.5">{item.sub}</p>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         {/* Simple Date & Search Filter Bar */}
         <Card className="rounded-2xl space-y-3">
@@ -736,112 +738,6 @@ export default function LedgerCategoryDetailPage() {
             </div>
           </div>
         </Card>
-
-        {/* Branch Cash Drawer Denomination Summary (shown in Cash Denominations Book) */}
-        {isDenominationsBook && (
-          <Card className="rounded-2xl space-y-3 border-emerald-200/80 bg-linear-to-br from-emerald-50/50 via-white to-teal-50/30">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                  <Banknote className="h-4 w-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-neutral-900">
-                    {t("ledger.drawerRegisterTitle", "Branch Cash Drawer Denomination Register")} ({dateRangeLabel})
-                  </h2>
-                  <p className="text-xs text-neutral-500">
-                    {t(
-                      "ledger.drawerRegisterSub",
-                      "Physical note & coin counts received vs paid out across all branch cash transactions"
-                    )}
-                  </p>
-                </div>
-              </div>
-              <Badge variant="success">
-                {t("ledger.netCashDrawer", "Available Cash in Drawer:")}{" "}
-                {formatINR(
-                  INR_DENOMINATIONS.reduce((sum, d) => sum + d * drawerTotals[d].netCount, 0)
-                )}
-              </Badge>
-            </div>
-            <div className="overflow-x-auto rounded-xl border border-neutral-300 bg-white">
-              <table className="w-full min-w-140 border-collapse text-xs">
-                <thead>
-                  <tr className="bg-neutral-100 text-neutral-700">
-                    <th className="border border-neutral-300 px-3 py-2 text-left font-extrabold">
-                      {t("ledger.colDenomination", "Denomination")}
-                    </th>
-                    <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-emerald-800">
-                      {t("ledger.colInCount", "Cash In (Notes Received)")}
-                    </th>
-                    <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-amber-800">
-                      {t("ledger.colOutCount", "Cash Out (Notes Paid)")}
-                    </th>
-                    <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold text-primary-800">
-                      {t("ledger.colNetCount", "In Drawer (Notes Left)")}
-                    </th>
-                    <th className="border border-neutral-300 px-3 py-2 text-right font-extrabold">
-                      {t("ledger.colNetValue", "Drawer Value (Calculation)")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {INR_DENOMINATIONS.map((d) => {
-                    const s = drawerTotals[d];
-                    const netValue = d * s.netCount;
-                    return (
-                      <tr key={d} className="hover:bg-blue-50/40">
-                        <td className="border border-neutral-200 px-3 py-2 font-bold text-neutral-900">
-                          ₹{d.toLocaleString("en-IN")}
-                        </td>
-                        <td className="border border-neutral-200 px-3 py-2 text-right font-semibold text-emerald-700 tabular-nums">
-                          {s.inCount}
-                        </td>
-                        <td className="border border-neutral-200 px-3 py-2 text-right font-semibold text-amber-700 tabular-nums">
-                          {s.outCount}
-                        </td>
-                        <td className="border border-neutral-200 px-3 py-2 text-right font-extrabold text-primary-700 tabular-nums">
-                          {s.netCount}
-                        </td>
-                        <td className="border border-neutral-200 px-3 py-2 text-right font-bold text-neutral-900 tabular-nums">
-                          {s.netCount !== 0 ? (
-                            <div className="flex items-center justify-end gap-2">
-                              <span className="text-[11px] font-medium text-neutral-500">
-                                {d} × {s.netCount} =
-                              </span>
-                              <span>{formatINR(netValue)}</span>
-                            </div>
-                          ) : (
-                            formatINR(netValue)
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot>
-                  <tr className="bg-emerald-50/70 font-extrabold text-neutral-900">
-                    <td className="border border-neutral-300 px-3 py-2">{t("ledger.totalRow", "Total")}</td>
-                    <td className="border border-neutral-300 px-3 py-2 text-right text-emerald-800 tabular-nums">
-                      {INR_DENOMINATIONS.reduce((sum, d) => sum + drawerTotals[d].inCount, 0)}
-                    </td>
-                    <td className="border border-neutral-300 px-3 py-2 text-right text-amber-800 tabular-nums">
-                      {INR_DENOMINATIONS.reduce((sum, d) => sum + drawerTotals[d].outCount, 0)}
-                    </td>
-                    <td className="border border-neutral-300 px-3 py-2 text-right text-primary-800 tabular-nums">
-                      {INR_DENOMINATIONS.reduce((sum, d) => sum + drawerTotals[d].netCount, 0)}
-                    </td>
-                    <td className="border border-neutral-300 px-3 py-2 text-right text-emerald-900 tabular-nums">
-                      {formatINR(
-                        INR_DENOMINATIONS.reduce((sum, d) => sum + d * drawerTotals[d].netCount, 0)
-                      )}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </Card>
-        )}
 
         {/* Entries Table */}
         <Card className="rounded-2xl space-y-4">

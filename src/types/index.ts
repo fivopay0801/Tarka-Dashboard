@@ -234,6 +234,7 @@ export interface GoldLoanRecord {
   assignedByName?: string | null;
   assignedAt?: string | null;
   assignmentNote?: string | null;
+  assignedCollectionAmount?: number | null;
   lastPaymentDate?: string | null;
 }
 
@@ -264,13 +265,23 @@ export interface LedgerEntryRecord {
   assignedByName?: string | null;
   assignedAt?: string | null;
   assignmentNote?: string | null;
+  assignedCollectionAmount?: number | null;
   lastPaymentDate?: string | null;
 }
 
-export type DisbursementMethod = "IMPS" | "NEFT" | "RTGS" | "UPI" | "Cash" | "Cheque" | "Bank Transfer";
+export type DisbursementMethod =
+  | "IMPS"
+  | "NEFT"
+  | "RTGS"
+  | "UPI"
+  | "Cash"
+  | "Cheque"
+  | "Bank Transfer"
+  | "Cash + Online";
 
 export interface LoanDisbursementRecord {
   id: string;
+  disbursementId?: number | null;
   goldLoanId?: string;
   disbursementType?: "initial" | "topup";
   topupId?: number | null;

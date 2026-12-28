@@ -249,6 +249,7 @@ export interface BackendGoldLoan {
   assigned_by_name?: string | null;
   assigned_at?: string | null;
   assignment_note?: string | null;
+  assigned_collection_amount?: number | null;
   branch: string | null;
   visit_date?: string | null;
   visit_slot?: string | null;
@@ -359,7 +360,7 @@ export interface BackendDisbursementItem {
     payment_mode: string;
     payment_reference?: string | null;
     payment_details?: PaymentDetailsPayload | null;
-    transaction_id: string;
+    transaction_id: string | null;
     remarks: string | null;
     recorded_by_id: number;
     recorded_by_role: string;
@@ -584,6 +585,7 @@ export function mapBackendDisbursement(item: BackendDisbursementItem): LoanDisbu
 
   return {
     id: String(item.id),
+    disbursementId: disb?.id ?? null,
     goldLoanId: String(item.gold_loan_id ?? item.id),
     disbursementType: item.disbursement_type === "topup" ? "topup" : "initial",
     topupId: item.topup_id ?? null,
@@ -601,7 +603,7 @@ export function mapBackendDisbursement(item: BackendDisbursementItem): LoanDisbu
     paidToName: disb?.paid_to_name,
     disbursedAmount: disb ? Number(disb.disbursed_amount) : undefined,
     payoutMethod: disb?.payment_mode as DisbursementMethod | undefined,
-    utrReference: disb?.payment_reference || disb?.transaction_id,
+    utrReference: disb?.payment_reference || disb?.transaction_id || undefined,
     paymentDetails: disb?.payment_details || null,
     remarks: disb?.remarks || undefined,
     disbursedAt: disb?.disbursed_at
@@ -868,6 +870,10 @@ export function mapBackendGoldLoan(g: BackendGoldLoan): GoldLoanRecord {
     assignedByName: g.assigned_by_name ?? null,
     assignedAt: g.assigned_at ?? null,
     assignmentNote: g.assignment_note ?? null,
+    assignedCollectionAmount:
+      g.assigned_collection_amount !== null && g.assigned_collection_amount !== undefined
+        ? Number(g.assigned_collection_amount)
+        : null,
     lastPaymentDate: g.last_payment_date ?? null,
   };
 }
@@ -1202,7 +1208,11 @@ export const tarkaApi = {
     ),
   assignGoldLoanCashier: (
     id: string,
-    body: { assigned_cashier_id: number | null; assignment_note?: string }
+    body: {
+      assigned_cashier_id: number | null;
+      assignment_note?: string;
+      assigned_collection_amount?: number | null;
+    }
   ) =>
     apiRequest<BackendGoldLoan>(`/director/gold-loans/${encodeURIComponent(id)}/assign`, {
       method: "PATCH",
@@ -1286,6 +1296,9 @@ export const tarkaApi = {
       processing_fee_mode?: "deducted" | "cash_separate" | "upi_separate" | "bank_separate";
       processing_fee_cash_denominations?: CashDenominationsPayload;
       payment_mode: string;
+      cash_amount?: number;
+      online_amount?: number;
+      online_mode?: "UPI" | "Bank Transfer";
       transaction_id?: string;
       remarks?: string;
       cash_denominations?: CashDenominationsPayload;
@@ -1297,6 +1310,14 @@ export const tarkaApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  updateDisbursementTransactionId: (disbursementId: number | string, transactionId: string) =>
+    apiRequest<BackendDisbursementItem>(
+      `/director/disbursements/${encodeURIComponent(String(disbursementId))}/transaction-id`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ transaction_id: transactionId }),
+      }
+    ),
 
   recordTopUpDisbursement: (
     topupId: number | string,
