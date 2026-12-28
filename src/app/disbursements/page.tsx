@@ -75,7 +75,7 @@ export default function LoanDisbursementPage() {
     paidToName: "",
     disbursedAmount: "",
     processingFee: "0",
-    processingFeeMode: "deducted" as "deducted" | "cash_separate",
+    processingFeeMode: "deducted" as "deducted" | "cash_separate" | "upi_separate" | "bank_separate",
     paymentMode: "Bank Transfer" as DisbursementMethod,
     transactionId: "",
     remarks: "",
@@ -763,9 +763,13 @@ export default function LoanDisbursementPage() {
                     label="Processing Fee Collection Mode"
                     value={recordForm.processingFeeMode}
                     onChange={(e) => {
-                      const nextMode = e.target.value as "deducted" | "cash_separate";
+                      const nextMode = e.target.value as
+                        | "deducted"
+                        | "cash_separate"
+                        | "upi_separate"
+                        | "bank_separate";
                       const nextNet =
-                        nextMode === "cash_separate"
+                        nextMode !== "deducted"
                           ? selectedLoan.sanctionedAmount
                           : Math.max(1, selectedLoan.sanctionedAmount - feeAmountNum);
                       setRecordForm((prev) => ({
@@ -777,6 +781,8 @@ export default function LoanDisbursementPage() {
                     options={[
                       { label: "Deduct from Disbursement", value: "deducted" },
                       { label: "Collect Separately in Cash (Full Loan Disbursed)", value: "cash_separate" },
+                      { label: "Collect Separately via UPI (Full Loan Disbursed)", value: "upi_separate" },
+                      { label: "Collect Separately via Bank Transfer (Full Loan Disbursed)", value: "bank_separate" },
                     ]}
                   />
                   <Input
@@ -789,7 +795,7 @@ export default function LoanDisbursementPage() {
                       const val = e.target.value;
                       const nextFee = Math.max(0, Math.round(Number(val) || 0));
                       const nextNet =
-                        recordForm.processingFeeMode === "cash_separate"
+                        recordForm.processingFeeMode !== "deducted"
                           ? selectedLoan.sanctionedAmount
                           : Math.max(1, selectedLoan.sanctionedAmount - nextFee);
                       setRecordForm((prev) => ({

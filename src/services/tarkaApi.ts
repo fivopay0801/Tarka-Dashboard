@@ -1283,7 +1283,7 @@ export const tarkaApi = {
       paid_to_name: string;
       disbursed_amount: number;
       processing_fee?: number;
-      processing_fee_mode?: "deducted" | "cash_separate";
+      processing_fee_mode?: "deducted" | "cash_separate" | "upi_separate" | "bank_separate";
       processing_fee_cash_denominations?: CashDenominationsPayload;
       payment_mode: string;
       transaction_id?: string;
@@ -1304,7 +1304,7 @@ export const tarkaApi = {
       paid_to_name: string;
       disbursed_amount: number;
       processing_fee?: number;
-      processing_fee_mode?: "deducted" | "cash_separate";
+      processing_fee_mode?: "deducted" | "cash_separate" | "upi_separate" | "bank_separate";
       processing_fee_cash_denominations?: CashDenominationsPayload;
       payment_mode: string;
       transaction_id: string;
