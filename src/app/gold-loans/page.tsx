@@ -62,7 +62,7 @@ export default function GoldLoansPage() {
   const [selectedFY, setSelectedFY] = useState<string>("ALL");
   const [assignmentFilter, setAssignmentFilter] = useState<"ALL" | "UNASSIGNED" | "ASSIGNED" | "OVERDUE">("ALL");
   const [cashiers, setCashiers] = useState<Array<{ id: number; name: string; role: string; designation: string }>>([]);
-  const [assignTarget, setAssignTarget] = useState<GoldLoanRecord | null>(null);
+  const [assignTargets, setAssignTargets] = useState<GoldLoanRecord[]>([]);
   const [assignCashierId, setAssignCashierId] = useState<string>("");
   const [assignNote, setAssignNote] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
@@ -278,6 +278,30 @@ export default function GoldLoansPage() {
     }
   };
 
+  const openAssignModalForLoans = async (targets: GoldLoanRecord[]) => {
+    if (targets.length === 0) return;
+    setAssignTargets(targets);
+    if (targets.length === 1) {
+      setAssignCashierId(targets[0].assignedCashierId ? String(targets[0].assignedCashierId) : "");
+      setAssignNote(targets[0].assignmentNote || "");
+    } else {
+      setAssignCashierId("");
+      setAssignNote("");
+    }
+    if (cashiers.length === 0) {
+      try {
+        const list = await tarkaApi.getAssignableCashiers();
+        setCashiers(list);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleOpenAssignSingle = (row: GoldLoanRecord) => {
+    void openAssignModalForLoans([row]);
+  };
+
   const columns: TableColumn<GoldLoanRecord>[] = [
     {
       key: "_select",
@@ -433,18 +457,9 @@ export default function GoldLoansPage() {
             <button
               type="button"
               title={row.assignedCashierName ? `Assigned: ${row.assignedCashierName}` : "Assign Cashier for EMI"}
-              onClick={async () => {
-                setAssignTarget(row);
-                setAssignCashierId(row.assignedCashierId ? String(row.assignedCashierId) : "");
-                setAssignNote(row.assignmentNote || "");
-                if (cashiers.length === 0) {
-                  try {
-                    const list = await tarkaApi.getAssignableCashiers();
-                    setCashiers(list);
-                  } catch {
-                    // ignore
-                  }
-                }
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenAssignSingle(row);
               }}
               className={`inline-flex items-center justify-center w-8 h-8 rounded-lg transition-colors cursor-pointer ${
                 row.assignedCashierId
@@ -711,6 +726,18 @@ export default function GoldLoansPage() {
               <Button
                 size="sm"
                 variant="outline"
+                className="border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                icon={<Coins className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  setBulkPayDefaultMode("interest_plus_principal");
+                  setBulkPayModalOpen(true);
+                }}
+              >
+                Part Payment ({selectedLoans.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
                 className="border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
                 icon={<CheckCircle2 className="h-3.5 w-3.5" />}
                 onClick={() => {
@@ -720,6 +747,17 @@ export default function GoldLoansPage() {
               >
                 Foreclose ({selectedLoans.length})
               </Button>
+              {isBackendSession && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-blue-300 bg-white text-primary-800 hover:bg-blue-50"
+                  icon={<UserCheck className="h-3.5 w-3.5" />}
+                  onClick={() => void openAssignModalForLoans(selectedLoans)}
+                >
+                  Assign Cashier ({selectedLoans.length})
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"
@@ -843,36 +881,77 @@ export default function GoldLoansPage() {
         </Modal>
 
         <Modal
-          isOpen={Boolean(assignTarget)}
-          onClose={() => setAssignTarget(null)}
-          title={assignTarget ? `Assign Cashier — ${assignTarget.loanNo}` : "Assign Cashier"}
-          subtitle={assignTarget ? `${assignTarget.memberName} (${assignTarget.memberId})` : ""}
+          isOpen={assignTargets.length > 0}
+          onClose={() => setAssignTargets([])}
+          title={
+            assignTargets.length === 1
+              ? `Assign Cashier — ${assignTargets[0].loanNo}`
+              : `Assign Cashier — ${assignTargets.length} Loans`
+          }
+          subtitle={
+            assignTargets.length === 1
+              ? `${assignTargets[0].memberName} (${assignTargets[0].memberId})`
+              : assignTargets.map((l) => l.loanNo).join(", ")
+          }
           icon={<UserCheck className="h-5 w-5" />}
           size="md"
           footer={
             <>
-              <Button variant="outline" onClick={() => setAssignTarget(null)}>
+              <Button variant="outline" onClick={() => setAssignTargets([])}>
                 {t("common.cancel", "Cancel")}
               </Button>
               <Button
                 disabled={isAssigning}
                 onClick={async () => {
-                  if (!assignTarget) return;
+                  if (assignTargets.length === 0) return;
                   setIsAssigning(true);
                   try {
-                    const updated = await tarkaApi.assignGoldLoanCashier(assignTarget.id, {
-                      assigned_cashier_id: assignCashierId ? Number(assignCashierId) : null,
-                      assignment_note: assignNote.trim() || undefined,
-                    });
-                    const mapped = mapBackendGoldLoan(updated);
-                    setLoans((prev) => prev.map((l) => (l.id === mapped.id ? mapped : l)));
-                    addToast({
-                      type: "success",
-                      message: mapped.assignedCashierName
-                        ? `Assigned ${mapped.loanNo} to ${mapped.assignedCashierName}`
-                        : `Cleared cashier assignment for ${mapped.loanNo}`,
-                    });
-                    setAssignTarget(null);
+                    const cashierIdNum = assignCashierId ? Number(assignCashierId) : null;
+                    const notePayload = assignNote.trim() || undefined;
+                    const updatedMap = new Map<string, GoldLoanRecord>();
+                    const failedLoans: string[] = [];
+
+                    for (const target of assignTargets) {
+                      try {
+                        const updated = await tarkaApi.assignGoldLoanCashier(target.id, {
+                          assigned_cashier_id: cashierIdNum,
+                          assignment_note: notePayload,
+                        });
+                        const mapped = mapBackendGoldLoan(updated);
+                        updatedMap.set(mapped.id, mapped);
+                      } catch {
+                        failedLoans.push(target.loanNo);
+                      }
+                    }
+
+                    if (updatedMap.size > 0) {
+                      setLoans((prev) => prev.map((l) => updatedMap.get(l.id) || l));
+                    }
+
+                    if (failedLoans.length === 0) {
+                      const firstUpdated = Array.from(updatedMap.values())[0];
+                      const cashierName = firstUpdated?.assignedCashierName;
+                      addToast({
+                        type: "success",
+                        message:
+                          assignTargets.length === 1
+                            ? cashierName
+                              ? `Assigned ${firstUpdated.loanNo} to ${cashierName}`
+                              : `Cleared cashier assignment for ${firstUpdated?.loanNo}`
+                            : cashierName
+                              ? `Assigned ${updatedMap.size} loans to ${cashierName}`
+                              : `Cleared cashier assignment for ${updatedMap.size} loans`,
+                      });
+                      if (assignTargets.length > 1) {
+                        setSelectedLoanIds([]);
+                      }
+                      setAssignTargets([]);
+                    } else {
+                      addToast({
+                        type: "error",
+                        message: `${updatedMap.size} assigned, ${failedLoans.length} failed (${failedLoans[0]})`,
+                      });
+                    }
                   } catch (err) {
                     addToast({
                       type: "error",
@@ -883,7 +962,11 @@ export default function GoldLoansPage() {
                   }
                 }}
               >
-                {isAssigning ? "Saving..." : "Save Assignment"}
+                {isAssigning
+                  ? "Saving..."
+                  : assignTargets.length > 1
+                    ? `Assign ${assignTargets.length} Loans`
+                    : "Save Assignment"}
               </Button>
             </>
           }

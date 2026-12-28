@@ -538,6 +538,18 @@ export default function GoldLoanCollectionsPage() {
                             <Button
                               size="sm"
                               variant="outline"
+                              className="border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                              icon={<Coins className="h-3.5 w-3.5" />}
+                              onClick={() => {
+                                setBulkPayDefaultMode("interest_plus_principal");
+                                setBulkPayModalOpen(true);
+                              }}
+                            >
+                              Part Payment ({selectedQueueLoans.length})
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
                               className="border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
                               icon={<CheckCircle2 className="h-3.5 w-3.5" />}
                               onClick={() => {
