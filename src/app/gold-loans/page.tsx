@@ -32,6 +32,9 @@ import type { EmployeeRecord, GoldLoanPaymentChangeRequest, GoldLoanRecord } fro
 
 const getDisbursementFY = (disbursedAt?: string | null, loanNo?: string | null): string => {
   const ln = String(loanNo || "").toUpperCase();
+  if (ln.startsWith("GLPEO-")) {
+    return "PEOCIET MAIN";
+  }
   const prefixMatch = ln.match(/^GL(\d{2})(\d{2})-/);
   if (prefixMatch) {
     return `MGF ${prefixMatch[1]}-${prefixMatch[2]}`;
@@ -233,7 +236,7 @@ export default function GoldLoansPage() {
     acc[fy] = (acc[fy] || 0) + 1;
     return acc;
   }, {});
-  const defaultMGFs = ["MGF 24-25", "MGF 25-26", "MGF 26-27"];
+  const defaultMGFs = ["MGF 24-25", "MGF 25-26", "MGF 26-27", "PEOCIET MAIN"];
   const availableFYs = Array.from(new Set([...defaultMGFs, ...Object.keys(fyCounts)])).sort();
 
   const fyScopedLoans =
