@@ -339,6 +339,7 @@ export interface BackendDisbursementItem {
   topup_id?: number | null;
   topup_number?: string | null;
   loan_number: string;
+  file_no?: string | null;
   member_id: string;
   member_db_id: number;
   member_name: string;
@@ -590,6 +591,7 @@ export function mapBackendDisbursement(item: BackendDisbursementItem): LoanDisbu
     disbursementType: item.disbursement_type === "topup" ? "topup" : "initial",
     topupId: item.topup_id ?? null,
     loanNo: item.loan_number,
+    fileNo: item.file_no || null,
     memberId: item.member_id,
     memberName: item.member_name,
     phone: item.phone || "—",

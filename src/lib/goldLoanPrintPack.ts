@@ -150,6 +150,10 @@ export async function openGoldLoanAgreementPrintPack(
   }).disbursement;
 
   const pledgeNo = loan.loan_number;
+  const fileNo =
+    loan.file_no ||
+    (member as unknown as { file_no?: string | null } | null)?.file_no ||
+    "";
   const sanctionedAmount = Number(loan.loan_amount || 0);
   const disbursedAmount = Number(disb?.disbursed_amount ?? sanctionedAmount);
   const marketValue = Number(loan.market_value || 0);
@@ -449,6 +453,7 @@ export async function openGoldLoanAgreementPrintPack(
 
       <div class="pledge-meta">
         सोने तारण वचन पत्र क्र. : ${escapeHtml(pledgeNo)}<br/>
+        ${fileNo ? `खाता / फाइल क्र. : ${escapeHtml(fileNo)}<br/>` : ""}
         [OFFICE COPY]<br/>
         [Head Office]
       </div>
@@ -557,6 +562,7 @@ export async function openGoldLoanAgreementPrintPack(
         </div>
         <div class="addr-right">
           सोने तारण वचन पत्र क्र. : <strong>${escapeHtml(pledgeNo)}</strong>
+          ${fileNo ? `<br/>खाता / फाइल क्र. : <strong>${escapeHtml(fileNo)}</strong>` : ""}
         </div>
       </div>
 
@@ -594,6 +600,7 @@ export async function openGoldLoanAgreementPrintPack(
         </div>
         <div class="addr-right">
           सोने तारण वचन पत्र क्र. : <strong>${escapeHtml(pledgeNo)}</strong>
+          ${fileNo ? `<br/>खाता / फाइल क्र. : <strong>${escapeHtml(fileNo)}</strong>` : ""}
         </div>
       </div>
 
@@ -647,6 +654,7 @@ export async function openGoldLoanAgreementPrintPack(
         </div>
         <div class="addr-right">
           सोने तारण वचन पत्र क्र. : <strong>${escapeHtml(pledgeNo)}</strong>
+          ${fileNo ? `<br/>खाता / फाइल क्र. : <strong>${escapeHtml(fileNo)}</strong>` : ""}
         </div>
       </div>
 
@@ -707,6 +715,7 @@ export async function openGoldLoanAgreementPrintPack(
         </div>
         <div class="addr-right">
           सोने तारण वचन पत्र क्र. : <strong>${escapeHtml(pledgeNo)}</strong>
+          ${fileNo ? `<br/>खाता / फाइल क्र. : <strong>${escapeHtml(fileNo)}</strong>` : ""}
         </div>
       </div>
 
@@ -720,7 +729,7 @@ export async function openGoldLoanAgreementPrintPack(
           : `<p style="color: #6b7280; font-size: 13px;">Gold ornament photograph not uploaded yet.</p>`
       }
       <p style="margin-top: 12px; font-size: 11px; color: #374151; text-align: center;">
-        <strong>${escapeHtml(memberName)}</strong> • ${escapeHtml(pledgeNo)} •
+        <strong>${escapeHtml(memberName)}</strong> • ${escapeHtml(pledgeNo)}${fileNo ? ` • खाता क्र. ${escapeHtml(fileNo)}` : ""} •
         ${ornaments.map((o) => `${escapeHtml(o.desc)} (${o.net.toFixed(3)}g • ${escapeHtml(o.karat)}K)`).join(", ")}
       </p>
     </div>

@@ -286,6 +286,7 @@ export interface LoanDisbursementRecord {
   disbursementType?: "initial" | "topup";
   topupId?: number | null;
   loanNo: string;
+  fileNo?: string | null;
   memberId: string;
   memberName: string;
   phone: string;

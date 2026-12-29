@@ -141,10 +141,32 @@ export default function LoanDisbursementPage() {
     }
     let cancelled = false;
     setIsLoading(true);
-    tarkaApi
-      .getDisbursements()
-      .then((rows) => {
-        if (!cancelled) setRecords(rows.map(mapBackendDisbursement));
+    Promise.all([
+      tarkaApi.getDisbursements(),
+      tarkaApi.getGoldLoans().catch(() => []),
+    ])
+      .then(([rows, goldLoans]) => {
+        if (cancelled) return;
+        const fileNoById = new Map<string, string>();
+        const fileNoByLoanNo = new Map<string, string>();
+        for (const g of goldLoans) {
+          if (g.file_no) {
+            fileNoById.set(String(g.id), g.file_no);
+            fileNoByLoanNo.set(g.loan_number, g.file_no);
+          }
+        }
+        setRecords(
+          rows.map((row) => {
+            const mapped = mapBackendDisbursement(row);
+            if (!mapped.fileNo) {
+              mapped.fileNo =
+                (mapped.goldLoanId && fileNoById.get(mapped.goldLoanId)) ||
+                fileNoByLoanNo.get(mapped.loanNo) ||
+                null;
+            }
+            return mapped;
+          })
+        );
       })
       .catch((err) => {
         if (!cancelled) {
@@ -359,6 +381,7 @@ export default function LoanDisbursementPage() {
           r.status === "Pending Disbursement" &&
           (!q ||
             r.loanNo.toLowerCase().includes(q) ||
+            (r.fileNo || "").toLowerCase().includes(q) ||
             r.memberName.toLowerCase().includes(q) ||
             r.memberId.toLowerCase().includes(q))
       ),
@@ -372,6 +395,7 @@ export default function LoanDisbursementPage() {
           r.status === "Disbursed" &&
           (!q ||
             r.loanNo.toLowerCase().includes(q) ||
+            (r.fileNo || "").toLowerCase().includes(q) ||
             r.memberName.toLowerCase().includes(q) ||
             (r.paidToName || "").toLowerCase().includes(q) ||
             r.memberId.toLowerCase().includes(q) ||
@@ -395,7 +419,14 @@ export default function LoanDisbursementPage() {
       key: "loanNo",
       header: t("disbursements.colLoanNo", "Loan No"),
       sortable: true,
-      render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
+      render: (v, row) => (
+        <div>
+          <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>
+          {row.fileNo && (
+            <p className="font-mono text-[11px] text-neutral-600">Khata / File: {row.fileNo}</p>
+          )}
+        </div>
+      ),
     },
     {
       key: "memberName",
@@ -462,7 +493,14 @@ export default function LoanDisbursementPage() {
     {
       key: "loanNo",
       header: t("disbursements.colLoanNo", "Loan No"),
-      render: (v) => <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>,
+      render: (v, row) => (
+        <div>
+          <span className="font-mono text-xs font-bold text-primary-700">{String(v)}</span>
+          {row.fileNo && (
+            <p className="font-mono text-[11px] text-neutral-600">Khata / File: {row.fileNo}</p>
+          )}
+        </div>
+      ),
     },
     {
       key: "paidToName",
