@@ -237,6 +237,124 @@ export async function openGoldLoanAgreementPrintPack(
     })
     .join("");
 
+  const renderApplicationPage = (copyLabel: string) => `
+  <div class="page">
+    <div>
+      <div class="header-row">
+        <div class="brand-left">
+          <img src="${escapeHtml(logoUrl)}" alt="Tarka Logo" />
+          <div class="brand-name">Tarka Urban</div>
+        </div>
+        <div class="addr-right">
+          शिवप्रसाद हौ. सो. प्लॉट नं. ६<br/>
+          बँक बडोदा शेजारी, पानमाळा,<br/>
+          सिंहगड रोड अग्रवाल शाळेसमोर, पुणे ४११०३०<br/>
+          &#9742; ०२०-२४३३३८८०
+        </div>
+      </div>
+
+      <div class="pledge-meta">
+        सोने तारण वचन पत्र क्र. : ${escapeHtml(pledgeNo)}<br/>
+        ${fileNo ? `खाता / फाइल क्र. : ${escapeHtml(fileNo)}<br/>` : ""}
+        ${escapeHtml(copyLabel)}<br/>
+        [Head Office]
+      </div>
+
+      <p style="margin: 0 0 10px;">
+        प्रति,<br/>
+        Tarka Urban<br/>
+        पुणे महाराष्ट्र ४११०३०
+      </p>
+
+      <p style="text-align: justify; margin: 0 0 12px;">
+        मी याव्दारे कर्जाची विनंती करतो/ करते कि रक्कम रु <strong>${sanctionedAmount.toFixed(2)}</strong> साठी कालावधी <strong>${tenureMonths}</strong> महिन्या करीता
+        दिलेल्या वेळापत्रक वचन पत्र नुसार सोने कॅरेट <strong>18/22/24</strong> यासह सोन्याचे अंदाजे मूल्य रक्कम रु <strong>${marketValue.toFixed(2)}</strong> आहे.
+        सोने तारण घेण्याचे कारण <strong>PERSONAL</strong> मी या सोन्याच्या दागिन्यांचा एकमात्र मालक आहे. <strong>${tenureMonths}</strong> महिन्यात व्याज किंवा मुद्दल माझ्याकडून परतफेड न झाल्यास कंपनी मला लिलावाची नोटीस नोंदणीकृत पत्त्यावर पाठवेल व लिलावपत्राची दखल न घेतल्यास कंपनी माझ्या वस्तूचा लिलाव करेल याची मला पूर्ण कल्पना आहे. Tarka Urban तर्फे वेळोवेळी लागणारे व्याज, सेवा कर, थकलेल्या रक्कमेवर दंडासहित मी सहमत आहे. मी दर महिन्याला व्याजाची रक्कम भरेल, तीन महिन्यापेक्षा जास्त व्याज थकू देणार नाही.
+      </p>
+
+      <p style="margin: 0 0 10px;">
+        अर्जदाराचे नाव : <strong>${escapeHtml(memberName.toUpperCase())}</strong><br/>
+        संपर्क क्रमांक : <strong>${escapeHtml(memberPhone)}</strong><br/>
+        कायमस्वरूपी राहण्याचा पत्ता : <strong>${escapeHtml(memberAddress.toUpperCase())}</strong><br/>
+        पिनकोड : <strong>${escapeHtml(memberPincode)}</strong>
+      </p>
+
+      <p style="font-weight: 700; margin: 8px 0 4px;">सोने तारणाचे स्वरूप व तपशील</p>
+      <table>
+        <thead>
+          <tr>
+            <th>अनु क्र.</th>
+            <th>दागिन्याचे वर्णन</th>
+            <th>नग</th>
+            <th>कॅरेट</th>
+            <th>स्थूल वजन</th>
+            <th>निव्वळ वजन</th>
+            <th>प्रति ग्रॅम भाव</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${ornaments
+            .map(
+              (o) => `
+            <tr>
+              <td>${o.sr}</td>
+              <td>${escapeHtml(o.desc)}</td>
+              <td>${o.count}</td>
+              <td>${escapeHtml(o.karat)}</td>
+              <td>${o.gross.toFixed(3)}</td>
+              <td>${o.net.toFixed(3)}</td>
+              <td>${o.rate.toFixed(2)}</td>
+            </tr>
+          `
+            )
+            .join("")}
+        </tbody>
+      </table>
+
+      <table>
+        <thead>
+          <tr>
+            <th>एकूण नग</th>
+            <th colspan="2">एकूण स्थूल वजन आणि निव्वळ वजन</th>
+            <th>मूल्यांकन अंदाजे किंमत</th>
+            <th>कर्ज मंजुरी रुपये</th>
+            <th>कालावधी महिने करीता</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>${totalCount}</td>
+            <td>${totalGross.toFixed(3)}</td>
+            <td>${totalNet.toFixed(3)}</td>
+            <td>${marketValue.toFixed(2)}</td>
+            <td>${sanctionedAmount.toFixed(2)}</td>
+            <td>${tenureMonths}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table>
+        <tbody>
+          <tr>
+            <th style="width: 24%;">कर्ज दिनांक</th>
+            <td style="width: 26%;">${escapeHtml(loanDateStr)}</td>
+            <th style="width: 25%;">अंतिम परतफेड दिनांक</th>
+            <td style="width: 25%;">${escapeHtml(maturityDateStr)}</td>
+          </tr>
+          <tr>
+            <th>मूल्यांकन अधिकारी नाव</th>
+            <td>${escapeHtml(valuerName.toUpperCase())}</td>
+            <th>मूल्यांकन अधिकारी सही</th>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sig-row">ग्राहकाची सही</div>
+  </div>
+  `;
+
   const html = `<!DOCTYPE html>
 <html lang="mr">
 <head>
@@ -430,127 +548,16 @@ export async function openGoldLoanAgreementPrintPack(
 <body>
   <div class="toolbar">
     <div>
-      <strong>Tarka Gold Loan Pledge Pack (5 Pages)</strong> — ${escapeHtml(pledgeNo)} (${escapeHtml(memberName)})
+      <strong>Tarka Gold Loan Pledge Pack (6 Pages)</strong> — ${escapeHtml(pledgeNo)} (${escapeHtml(memberName)})
     </div>
     <button type="button" onclick="window.print()">Print / Save as PDF</button>
   </div>
 
-  <!-- PAGE 1: APPLICATION & GOLD PLEDGE DETAILS -->
-  <div class="page">
-    <div>
-      <div class="header-row">
-        <div class="brand-left">
-          <img src="${escapeHtml(logoUrl)}" alt="Tarka Logo" />
-          <div class="brand-name">Tarka Urban</div>
-        </div>
-        <div class="addr-right">
-          शिवप्रसाद हौ. सो. प्लॉट नं. ६<br/>
-          बँक बडोदा शेजारी, पानमाळा,<br/>
-          सिंहगड रोड अग्रवाल शाळेसमोर, पुणे ४११०३०<br/>
-          &#9742; ०२०-२४३३३८८०
-        </div>
-      </div>
+  <!-- PAGE 1: APPLICATION & GOLD PLEDGE DETAILS (CUSTOMER COPY) -->
+  ${renderApplicationPage("ग्राहक प्रत")}
 
-      <div class="pledge-meta">
-        सोने तारण वचन पत्र क्र. : ${escapeHtml(pledgeNo)}<br/>
-        ${fileNo ? `खाता / फाइल क्र. : ${escapeHtml(fileNo)}<br/>` : ""}
-        [OFFICE COPY]<br/>
-        [Head Office]
-      </div>
-
-      <p style="margin: 0 0 10px;">
-        प्रति,<br/>
-        Tarka Urban<br/>
-        पुणे महाराष्ट्र ४११०३०
-      </p>
-
-      <p style="text-align: justify; margin: 0 0 12px;">
-        मी याव्दारे कर्जाची विनंती करतो/ करते कि रक्कम रु <strong>${sanctionedAmount.toFixed(2)}</strong> साठी कालावधी <strong>${tenureMonths}</strong> महिन्या करीता
-        दिलेल्या वेळापत्रक वचन पत्र नुसार सोने कॅरेट <strong>18/22/24</strong> यासह सोन्याचे अंदाजे मूल्य रक्कम रु <strong>${marketValue.toFixed(2)}</strong> आहे.
-        सोने तारण घेण्याचे कारण <strong>PERSONAL</strong> मी या सोन्याच्या दागिन्यांचा एकमात्र मालक आहे. <strong>${tenureMonths}</strong> महिन्यात व्याज किंवा मुद्दल माझ्याकडून परतफेड न झाल्यास कंपनी मला लिलावाची नोटीस नोंदणीकृत पत्त्यावर पाठवेल व लिलावपत्राची दखल न घेतल्यास कंपनी माझ्या वस्तूचा लिलाव करेल याची मला पूर्ण कल्पना आहे. Tarka Urban तर्फे वेळोवेळी लागणारे व्याज, सेवा कर, थकलेल्या रक्कमेवर दंडासहित मी सहमत आहे. मी दर महिन्याला व्याजाची रक्कम भरेल, तीन महिन्यापेक्षा जास्त व्याज थकू देणार नाही.
-      </p>
-
-      <p style="margin: 0 0 10px;">
-        अर्जदाराचे नाव : <strong>${escapeHtml(memberName.toUpperCase())}</strong><br/>
-        संपर्क क्रमांक : <strong>${escapeHtml(memberPhone)}</strong><br/>
-        कायमस्वरूपी राहण्याचा पत्ता : <strong>${escapeHtml(memberAddress.toUpperCase())}</strong><br/>
-        पिनकोड : <strong>${escapeHtml(memberPincode)}</strong>
-      </p>
-
-      <p style="font-weight: 700; margin: 8px 0 4px;">सोने तारणाचे स्वरूप व तपशील</p>
-      <table>
-        <thead>
-          <tr>
-            <th>अनु क्र.</th>
-            <th>दागिन्याचे वर्णन</th>
-            <th>नग</th>
-            <th>कॅरेट</th>
-            <th>स्थूल वजन</th>
-            <th>निव्वळ वजन</th>
-            <th>प्रति ग्रॅम भाव</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${ornaments
-            .map(
-              (o) => `
-            <tr>
-              <td>${o.sr}</td>
-              <td>${escapeHtml(o.desc)}</td>
-              <td>${o.count}</td>
-              <td>${escapeHtml(o.karat)}</td>
-              <td>${o.gross.toFixed(3)}</td>
-              <td>${o.net.toFixed(3)}</td>
-              <td>${o.rate.toFixed(2)}</td>
-            </tr>
-          `
-            )
-            .join("")}
-        </tbody>
-      </table>
-
-      <table>
-        <thead>
-          <tr>
-            <th>एकूण नग</th>
-            <th colspan="2">एकूण स्थूल वजन आणि निव्वळ वजन</th>
-            <th>मूल्यांकन अंदाजे किंमत</th>
-            <th>कर्ज मंजुरी रुपये</th>
-            <th>कालावधी महिने करीता</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>${totalCount}</td>
-            <td>${totalGross.toFixed(3)}</td>
-            <td>${totalNet.toFixed(3)}</td>
-            <td>${marketValue.toFixed(2)}</td>
-            <td>${sanctionedAmount.toFixed(2)}</td>
-            <td>${tenureMonths}</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <table>
-        <tbody>
-          <tr>
-            <th style="width: 24%;">कर्ज दिनांक</th>
-            <td style="width: 26%;">${escapeHtml(loanDateStr)}</td>
-            <th style="width: 25%;">अंतिम परतफेड दिनांक</th>
-            <td style="width: 25%;">${escapeHtml(maturityDateStr)}</td>
-          </tr>
-          <tr>
-            <th>मूल्यांकन अधिकारी नाव</th>
-            <td>${escapeHtml(valuerName.toUpperCase())}</td>
-            <th>मूल्यांकन अधिकारी सही</th>
-            <td></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="sig-row">ग्राहकाची सही</div>
-  </div>
+  <!-- PAGE 2: APPLICATION & GOLD PLEDGE DETAILS (OFFICE COPY) -->
+  ${renderApplicationPage("[OFFICE COPY]")}
 
   <!-- PAGE 2: TERMS & CONDITIONS -->
   <div class="page">
