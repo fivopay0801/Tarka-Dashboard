@@ -31,6 +31,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { mapBackendGoldLoan, tarkaApi, type BackendGoldLoan, type BackendGoldLoanPayment, type BackendGoldLoanPaySummary, type GoldLoanReconciliationRecord } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
+import { openGoldLoanAgreementPrintPack } from "@/lib/goldLoanPrintPack";
 import { exportToPdf } from "@/lib/reportExport";
 import { exportGoldLoanReceiptPdf, exportGoldLoanReconciliationPdf } from "@/lib/reportExport";
 import type {
@@ -1380,8 +1381,30 @@ export default function GoldLoanDetailPage() {
                   Flexible interest + principal part-payments (no fixed 12-month EMI)
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="info">{paidCount} Receipt{paidCount === 1 ? "" : "s"}</Badge>
+                {isBackendSession && rawLoan && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon={<FileText className="h-3.5 w-3.5" />}
+                    onClick={async () => {
+                      try {
+                        await openGoldLoanAgreementPrintPack(rawLoan.id, {
+                          loanOverride: rawLoan,
+                        });
+                      } catch (err) {
+                        addToast({
+                          type: "error",
+                          message:
+                            err instanceof Error ? err.message : "Failed to open 5-Page Pledge PDF",
+                        });
+                      }
+                    }}
+                  >
+                    5-Page Pledge PDF
+                  </Button>
+                )}
                 {latestPayment && (
                   <Button
                     size="sm"

@@ -40,6 +40,7 @@ import {
   exportToPdf,
   type ExportColumn,
 } from "@/lib/reportExport";
+import { openGoldLoanAgreementPrintPack } from "@/lib/goldLoanPrintPack";
 import { mapBackendDisbursement, tarkaApi } from "@/services/tarkaApi";
 import { formatDateIN, formatINR } from "@/lib/utils";
 import type {
@@ -529,18 +530,40 @@ export default function LoanDisbursementPage() {
       key: "id",
       header: t("disbursements.colVoucher", "Voucher"),
       render: (_, row) => (
-        <button
-          type="button"
-          title="Download Disbursement Voucher PDF"
-          aria-label={`Download PDF voucher for ${row.loanNo}`}
-          onClick={async () => {
-            await exportDisbursementVoucherPdf(row);
-            addToast({ type: "success", message: `Downloaded ${row.loanNo} Disbursement Voucher PDF` });
-          }}
-          className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
-        >
-          <Download className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            title="Download Disbursement Voucher PDF"
+            aria-label={`Download PDF voucher for ${row.loanNo}`}
+            onClick={async () => {
+              await exportDisbursementVoucherPdf(row);
+              addToast({ type: "success", message: `Downloaded ${row.loanNo} Disbursement Voucher PDF` });
+            }}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+          </button>
+          {isBackendSession && (row.goldLoanId || row.id) && (
+            <button
+              type="button"
+              title="Print / Export 5-Page Pledge Agreement PDF"
+              aria-label={`Print 5-Page Pledge Agreement PDF for ${row.loanNo}`}
+              onClick={async () => {
+                try {
+                  await openGoldLoanAgreementPrintPack(row.goldLoanId || row.id);
+                } catch (err) {
+                  addToast({
+                    type: "error",
+                    message: err instanceof Error ? err.message : "Failed to open 5-Page Pledge PDF",
+                  });
+                }
+              }}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 text-primary-700 hover:bg-blue-100 transition-colors cursor-pointer"
+            >
+              <FileText className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       ),
     },
   ];
@@ -1030,6 +1053,27 @@ export default function LoanDisbursementPage() {
               <Button variant="outline" onClick={() => setReceiptLoan(null)}>
                 Close
               </Button>
+              {isBackendSession && receiptLoan && (receiptLoan.goldLoanId || receiptLoan.id) && (
+                <Button
+                  variant="outline"
+                  icon={<FileText className="h-4 w-4" />}
+                  onClick={async () => {
+                    try {
+                      await openGoldLoanAgreementPrintPack(
+                        receiptLoan.goldLoanId || receiptLoan.id
+                      );
+                    } catch (err) {
+                      addToast({
+                        type: "error",
+                        message:
+                          err instanceof Error ? err.message : "Failed to open 5-Page Pledge PDF",
+                      });
+                    }
+                  }}
+                >
+                  5-Page Pledge PDF
+                </Button>
+              )}
               <Button
                 icon={<Download className="h-4 w-4" />}
                 onClick={async () => {
